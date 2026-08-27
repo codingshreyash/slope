@@ -59,7 +59,7 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
   }
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center px-8 safe-x">
+    <main className="flex min-h-dvh flex-col items-center justify-center gutter">
       <div className="w-full max-w-xs text-center">
         <SlopeMark className="mx-auto h-14 w-14" />
         <h1 className="mt-6 text-metric font-semibold tracking-tight">Slope</h1>

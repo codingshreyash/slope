@@ -4,7 +4,12 @@ import { config } from 'dotenv';
 // Anything missing is filled with a deterministic test value below.
 config({ path: '.env.local', quiet: true });
 
-Object.defineProperty(process.env, 'NODE_ENV', { value: 'test', configurable: true });
+Object.defineProperty(process.env, 'NODE_ENV', {
+  value: 'test',
+  writable: true,
+  enumerable: true,
+  configurable: true,
+});
 process.env.SLOPE_TZ ??= 'America/New_York';
 process.env.SLOPE_ORIGIN ??= 'http://localhost:3000';
 process.env.SLOPE_RP_ID ??= 'localhost';

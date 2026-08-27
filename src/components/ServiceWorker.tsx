@@ -3,13 +3,26 @@
 import { useEffect } from 'react';
 
 /**
- * Registers the app-shell service worker. Kept out of the render tree's
- * critical path — a failure here degrades cold-start speed and nothing else.
+ * Registers the app-shell service worker.
+ *
+ * Production only. In development the worker's cache-first strategy pins
+ * `/_next/static` chunks that Turbopack rewrites on every edit, so an already
+ * registered worker is actively unregistered here — otherwise a stale
+ * stylesheet survives a hard reload and the app appears not to respond to code
+ * changes at all.
  */
 export function ServiceWorker() {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost') return;
+
+    if (process.env.NODE_ENV !== 'production') {
+      void navigator.serviceWorker.getRegistrations().then(async (registrations) => {
+        for (const registration of registrations) await registration.unregister();
+        const names = await caches.keys();
+        await Promise.all(names.filter((n) => n.startsWith('slope-')).map((n) => caches.delete(n)));
+      });
+      return;
+    }
 
     const register = () => {
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {

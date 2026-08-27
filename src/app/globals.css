@@ -78,17 +78,32 @@
   }
 }
 
-@layer utilities {
-  .safe-top {
-    padding-top: env(safe-area-inset-top);
-  }
-  .safe-bottom {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .safe-x {
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
-  }
+/*
+ * Tailwind v4 emits custom utilities declared with @utility. A plain
+ * `@layer utilities { .foo {} }` block is silently dropped, which is how the
+ * content gutter previously collapsed to zero.
+ */
+@utility safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Pure inset, for full-bleed chrome like the bottom nav. */
+@utility safe-x {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/*
+ * Content gutter. max() rather than a bare env() so the padding never
+ * collapses to zero on a device that reports no insets.
+ */
+@utility gutter {
+  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
 }
 
 @media (prefers-reduced-motion: reduce) {
