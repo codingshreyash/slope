@@ -67,12 +67,20 @@ passkey and claim the deployment. On a Mac that is Touch ID; on iPhone, Face ID.
 
 ### Connecting an institution
 
-Add your Plaid credentials to `.env.local`:
+Add your Plaid credentials:
 
+```bash
+pnpm plaid:setup
 ```
-PLAID_CLIENT_ID="..."
-PLAID_SECRET="..."
-PLAID_ENV="sandbox"   # or "production"
+
+It prompts for the client ID and secret (hidden as you type), confirms them
+against Plaid before writing anything, and saves them to `.env.local` with
+permissions `600`. If the keys are wrong it says why and writes nothing.
+
+To re-check credentials later without retyping them:
+
+```bash
+pnpm plaid:check
 ```
 
 Slope requests only the `transactions` and `investments` products. It has no
@@ -96,6 +104,8 @@ no-op — that property is what `tests/plaid-sync.test.ts` exists to defend.
 | `pnpm db:migrate` | Apply migrations |
 | `pnpm db:studio` | Drizzle Studio |
 | `pnpm icons` | Regenerate PNG app icons from the SVG sources |
+| `pnpm plaid:setup` | Prompt for Plaid credentials, verify them, write `.env.local` |
+| `pnpm plaid:check` | Verify the credentials already in `.env.local` |
 | `pnpm dev:seed` | Insert demo financial data for looking at the UI (dev only) |
 | `pnpm dev:clear` | Remove all financial data, keeping users and passkeys |
 | `pnpm dev:session` | Mint a session without a passkey, for desktop browsers (dev only) |

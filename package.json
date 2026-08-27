@@ -16,7 +16,9 @@
     "icons": "tsx scripts/generate-icons.mts",
     "dev:seed": "tsx scripts/dev-seed.mts",
     "dev:clear": "tsx scripts/dev-clear.mts",
-    "dev:session": "tsx scripts/dev-session.mts"
+    "dev:session": "tsx scripts/dev-session.mts",
+    "plaid:setup": "tsx scripts/plaid-setup.mts",
+    "plaid:check": "tsx scripts/plaid-setup.mts --check"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",

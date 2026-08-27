@@ -11,14 +11,16 @@ You need Plaid API credentials. Sandbox is enough for steps 1–6 and lets you
 exercise every failure mode; a **real** institution needs Production access.
 
 ```bash
-# .env.local
-PLAID_CLIENT_ID="..."
-PLAID_SECRET="..."
-PLAID_ENV="sandbox"   # or "production"
+pnpm plaid:setup
 ```
 
-Restart `pnpm dev` after editing. The Accounts page shows a warning while these
-are unset, so you will know immediately if they did not load.
+It prompts for the client ID and secret, hides the secret as you type, and
+verifies both against Plaid before writing anything to `.env.local`. Wrong keys
+fail here with a reason rather than silently later, inside Link.
+
+Restart `pnpm dev` afterwards so the new environment is picked up. The Accounts
+page shows a warning while the credentials are unset, so you will know
+immediately if they did not load.
 
 If you seeded demo data while building, clear it first — otherwise you will be
 verifying fiction:
