@@ -15,9 +15,12 @@
  */
 
 import {
+  bigint,
   boolean,
+  date,
   index,
   integer,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -116,3 +119,176 @@ export const sessions = pgTable('sessions', {
 export type User = typeof users.$inferSelect;
 export type WebauthnCredential = typeof webauthnCredentials.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Phase 1 — Plaid.
+//
+// These tables hold normalized Slope records, not raw Plaid responses. Every
+// provider field is either mapped to a column Slope actually uses or dropped.
+// ---------------------------------------------------------------------------
+
+/** A financial institution, as identified by Plaid. */
+export const institutions = pgTable('institutions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  plaidInstitutionId: text('plaid_institution_id').notNull(),
+  name: text('name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('institutions_plaid_id_key').on(t.plaidInstitutionId)]);
+
+/**
+ * A linked Plaid Item — one login at one institution.
+ *
+ * `accessToken` is the AES-256-GCM ciphertext from lib/crypto, never the token.
+ * It is decrypted only inside server code that is about to call Plaid, and it
+ * never enters a response body or a log line (spec §17).
+ *
+ * `transactionsCursor` is what makes sync incremental: /transactions/sync
+ * returns only what changed since the cursor, so re-syncing is cheap and
+ * cannot re-download history that is already stored.
+ */
+export const plaidItems = pgTable('plaid_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  institutionId: uuid('institution_id')
+    .notNull()
+    .references(() => institutions.id, { onDelete: 'restrict' }),
+  /** Plaid's item_id. Stable for the life of the connection. */
+  providerItemId: text('provider_item_id').notNull(),
+  /** Sealed access token. See lib/crypto.ts. */
+  accessToken: text('access_token').notNull(),
+  /**
+   * 'active' — healthy.
+   * 'reconnect_required' — the user must re-authenticate at the institution.
+   * 'revoked' — the Item is gone on Plaid's side.
+   */
+  status: text('status').notNull().default('active'),
+  /** Plaid error code from the last failure, for display only. */
+  errorCode: text('error_code'),
+  transactionsCursor: text('transactions_cursor'),
+  lastSuccessfulSync: timestamp('last_successful_sync', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('plaid_items_provider_item_id_key').on(t.providerItemId),
+  index('plaid_items_institution_idx').on(t.institutionId),
+]);
+
+/**
+ * An account within an Item.
+ *
+ * Balances are minor units with an explicit currency, like every other money
+ * value in Slope. They are stored exactly as the institution reports them: a
+ * credit-card balance is a positive amount owed, not a negative asset. Turning
+ * that into a signed contribution to net worth is Phase 2's job, and doing it
+ * here would bury the decision in an adapter.
+ */
+export const accounts = pgTable('accounts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  plaidItemId: uuid('plaid_item_id')
+    .notNull()
+    .references(() => plaidItems.id, { onDelete: 'cascade' }),
+  providerAccountId: text('provider_account_id').notNull(),
+  name: text('name').notNull(),
+  officialName: text('official_name'),
+  /** Plaid type: depository | credit | loan | investment | brokerage | other */
+  type: text('type').notNull(),
+  subtype: text('subtype'),
+  mask: text('mask'),
+  currentBalance: bigint('current_balance', { mode: 'bigint' }),
+  availableBalance: bigint('available_balance', { mode: 'bigint' }),
+  /**
+   * Null only when the institution reported no balance at all. A balance is
+   * meaningless without its unit, so the two are stored and read together
+   * rather than defaulting the currency to USD and hoping.
+   */
+  currency: text('currency'),
+  balanceAsOf: timestamp('balance_as_of', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('accounts_provider_account_id_key').on(t.providerAccountId),
+  index('accounts_item_idx').on(t.plaidItemId),
+]);
+
+/**
+ * A transaction.
+ *
+ * `amount` follows Slope's convention — positive is money into the account —
+ * which is the inverse of Plaid's. The flip happens once, in lib/plaid/normalize.ts.
+ *
+ * `providerPendingTransactionId` is the key to not double-counting. When a
+ * pending charge posts, Plaid issues a NEW transaction id and reports the old
+ * one as removed. Keeping the link lets sync delete the pending row even if the
+ * removal notice is missed (spec §25, "pending → posted must not duplicate").
+ */
+export const transactions = pgTable('transactions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  accountId: uuid('account_id')
+    .notNull()
+    .references(() => accounts.id, { onDelete: 'cascade' }),
+  providerTransactionId: text('provider_transaction_id').notNull(),
+  providerPendingTransactionId: text('provider_pending_transaction_id'),
+  merchantName: text('merchant_name'),
+  originalDescription: text('original_description').notNull(),
+  amount: bigint('amount', { mode: 'bigint' }).notNull(),
+  currency: text('currency').notNull().default('USD'),
+  /** The financial date, resolved in SLOPE_TZ. Never a timestamp. */
+  date: date('date', { mode: 'string' }).notNull(),
+  pending: boolean('pending').notNull().default(false),
+  /** Plaid's own category, retained as-is. Slope's own taxonomy is Phase 2. */
+  providerCategoryPrimary: text('provider_category_primary'),
+  providerCategoryDetailed: text('provider_category_detailed'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('transactions_provider_id_key').on(t.providerTransactionId),
+  index('transactions_account_date_idx').on(t.accountId, t.date),
+  index('transactions_pending_link_idx').on(t.providerPendingTransactionId),
+]);
+
+/** A security held in an investment account. */
+export const securities = pgTable('securities', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  providerSecurityId: text('provider_security_id').notNull(),
+  ticker: text('ticker'),
+  name: text('name'),
+  /** Plaid security type: equity, etf, mutual fund, cash, fixed income, … */
+  type: text('type'),
+  closePrice: bigint('close_price', { mode: 'bigint' }),
+  closePriceAsOf: date('close_price_as_of', { mode: 'string' }),
+  /** Null for unpriced securities, where there is no amount to denominate. */
+  currency: text('currency'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('securities_provider_id_key').on(t.providerSecurityId)]);
+
+/**
+ * A position: how much of one security is held in one account.
+ *
+ * `quantity` is a share count, not money, so it is `numeric` read as a string.
+ * Share counts are fractional and a float would drift; nothing multiplies it
+ * in Phase 1, and when something does it will do so exactly.
+ */
+export const investmentHoldings = pgTable('investment_holdings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  accountId: uuid('account_id')
+    .notNull()
+    .references(() => accounts.id, { onDelete: 'cascade' }),
+  securityId: uuid('security_id')
+    .notNull()
+    .references(() => securities.id, { onDelete: 'restrict' }),
+  quantity: numeric('quantity', { precision: 30, scale: 10, mode: 'string' }).notNull(),
+  institutionPrice: bigint('institution_price', { mode: 'bigint' }),
+  institutionValue: bigint('institution_value', { mode: 'bigint' }),
+  costBasis: bigint('cost_basis', { mode: 'bigint' }),
+  currency: text('currency'),
+  asOf: timestamp('as_of', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('holdings_account_security_key').on(t.accountId, t.securityId),
+  index('holdings_account_idx').on(t.accountId),
+]);
+
+export type Institution = typeof institutions.$inferSelect;
+export type PlaidItem = typeof plaidItems.$inferSelect;
+export type Account = typeof accounts.$inferSelect;
+export type Transaction = typeof transactions.$inferSelect;
+export type Security = typeof securities.$inferSelect;
+export type InvestmentHolding = typeof investmentHoldings.$inferSelect;

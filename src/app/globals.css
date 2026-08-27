@@ -18,9 +18,17 @@
   --color-text-secondary: #a1a1aa;
   --color-text-muted: #71717a;
 
-  --color-brand: #7c6cf2;
-  --color-brand-from: #6366f1;
-  --color-brand-to: #8b7cf6;
+  --color-brand: #d3d3ff;
+  /* Two stops of the same hue, so a chart gradient reads as one colour. */
+  --color-brand-from: #b8b8ff;
+  --color-brand-to: #d3d3ff;
+  /*
+   * The brand is now light enough that white text on it is unreadable
+   * (~1.1:1). Anything sitting ON brand uses this instead — ~15:1 against
+   * #d3d3ff — so contrast is a token decision rather than a per-component
+   * guess.
+   */
+  --color-on-brand: #0b0b0d;
 
   --color-positive: #32d583;
   --color-negative: #f97066;

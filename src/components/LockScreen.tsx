@@ -81,7 +81,7 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
           type="button"
           onClick={run}
           disabled={busy}
-          className="mt-4 w-full rounded-lg bg-brand px-4 py-3 text-body font-medium text-white transition-opacity active:opacity-80 disabled:opacity-50"
+          className="mt-4 w-full rounded-lg bg-brand px-4 py-3 text-body font-medium text-on-brand transition-opacity active:opacity-80 disabled:opacity-50"
         >
           {busy ? 'Waiting…' : mode === 'setup' ? 'Create passkey' : 'Unlock'}
         </button>

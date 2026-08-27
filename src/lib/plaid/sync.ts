@@ -1,0 +1,444 @@
+/**
+ * Item linking and synchronization.
+ *
+ * The whole of Phase 1's correctness lives in one property: running sync twice
+ * must leave the database identical to running it once. Every write here is an
+ * upsert keyed on a provider identifier, and the transaction cursor is only
+ * advanced after the page it describes has been committed.
+ */
+
+import 'server-only';
+import { and, eq, inArray, notInArray, sql as raw } from 'drizzle-orm';
+import { db } from '@/db';
+import {
+  accounts,
+  institutions,
+  investmentHoldings,
+  plaidItems,
+  securities,
+  transactions,
+  type PlaidItem,
+} from '@/db/schema';
+import { open, seal } from '@/lib/crypto';
+import { env } from '@/lib/env';
+import {
+  PlaidError,
+  exchangePublicToken,
+  getBalances,
+  getHoldings,
+  getInstitution,
+  getItem,
+  syncTransactions,
+} from './client';
+import {
+  normalizeAccount,
+  normalizeHolding,
+  normalizeSecurity,
+  normalizeTransaction,
+} from './normalize';
+
+/** AAD context for sealed access tokens. See lib/crypto.ts. */
+const TOKEN_CONTEXT = 'plaid_access_token';
+
+export interface SyncResult {
+  itemId: string;
+  institutionName: string;
+  accountsSynced: number;
+  transactionsAdded: number;
+  transactionsUpdated: number;
+  transactionsRemoved: number;
+  holdingsSynced: number;
+  /** Products this Item does not offer. Not an error, just absence. */
+  skipped: string[];
+  warnings: string[];
+}
+
+export function sealAccessToken(token: string): string {
+  return seal(token, TOKEN_CONTEXT, env().SLOPE_ENCRYPTION_KEY);
+}
+
+export function openAccessToken(sealed: string): string {
+  return open(sealed, TOKEN_CONTEXT, env().SLOPE_ENCRYPTION_KEY);
+}
+
+/**
+ * Exchange a public token and record the Item.
+ *
+ * Re-linking an institution that is already connected updates the existing row
+ * rather than creating a second one — Plaid issues a new access token but keeps
+ * the same item_id, so the unique constraint is what makes reconnecting safe.
+ */
+export async function linkItem(publicToken: string): Promise<{ plaidItemId: string }> {
+  const { accessToken, itemId } = await exchangePublicToken(publicToken);
+
+  const item = await getItem(accessToken);
+  const institutionName = item.institutionId
+    ? (await getInstitution(item.institutionId)).name
+    : 'Unknown institution';
+
+  const plaidInstitutionId = item.institutionId ?? `unknown:${itemId}`;
+
+  const [institution] = await db
+    .insert(institutions)
+    .values({ plaidInstitutionId, name: institutionName })
+    .onConflictDoUpdate({
+      target: institutions.plaidInstitutionId,
+      set: { name: institutionName },
+    })
+    .returning();
+
+  const [row] = await db
+    .insert(plaidItems)
+    .values({
+      institutionId: institution.id,
+      providerItemId: itemId,
+      accessToken: sealAccessToken(accessToken),
+      status: 'active',
+    })
+    .onConflictDoUpdate({
+      target: plaidItems.providerItemId,
+      set: {
+        accessToken: sealAccessToken(accessToken),
+        institutionId: institution.id,
+        status: 'active',
+        errorCode: null,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+
+  return { plaidItemId: row.id };
+}
+
+export async function syncAllItems(): Promise<SyncResult[]> {
+  const items = await db.select().from(plaidItems);
+  const results: SyncResult[] = [];
+  for (const item of items) results.push(await syncItem(item));
+  return results;
+}
+
+export async function syncItemById(plaidItemId: string): Promise<SyncResult> {
+  const [item] = await db.select().from(plaidItems).where(eq(plaidItems.id, plaidItemId)).limit(1);
+  if (!item) throw new Error('No such connection.');
+  return syncItem(item);
+}
+
+/**
+ * Sync one Item.
+ *
+ * Order matters: accounts first, because transactions and holdings reference
+ * them. A product this Item does not offer is recorded in `skipped` and is not
+ * an error — most banks have no investments, and most brokerages have no
+ * ordinary transactions.
+ */
+export async function syncItem(item: PlaidItem): Promise<SyncResult> {
+  const [institution] = await db
+    .select()
+    .from(institutions)
+    .where(eq(institutions.id, item.institutionId))
+    .limit(1);
+
+  const result: SyncResult = {
+    itemId: item.id,
+    institutionName: institution?.name ?? 'Unknown institution',
+    accountsSynced: 0,
+    transactionsAdded: 0,
+    transactionsUpdated: 0,
+    transactionsRemoved: 0,
+    holdingsSynced: 0,
+    skipped: [],
+    warnings: [],
+  };
+
+  const accessToken = openAccessToken(item.accessToken);
+
+  try {
+    result.accountsSynced = await syncAccounts(item.id, accessToken);
+  } catch (error) {
+    await recordItemError(item.id, error);
+    throw error;
+  }
+
+  // Transactions and investments fail independently. A brokerage that offers no
+  // transactions should not stop its holdings from syncing, and vice versa.
+  try {
+    const txns = await syncItemTransactions(item, accessToken);
+    result.transactionsAdded = txns.added;
+    result.transactionsUpdated = txns.updated;
+    result.transactionsRemoved = txns.removed;
+  } catch (error) {
+    if (error instanceof PlaidError && error.isUnsupportedProduct) {
+      result.skipped.push('transactions');
+    } else if (error instanceof PlaidError && error.isNotReady) {
+      result.warnings.push('Plaid is still preparing transactions. Sync again shortly.');
+    } else {
+      await recordItemError(item.id, error);
+      throw error;
+    }
+  }
+
+  try {
+    result.holdingsSynced = await syncItemHoldings(item.id, accessToken);
+  } catch (error) {
+    if (error instanceof PlaidError && error.isUnsupportedProduct) {
+      result.skipped.push('investments');
+    } else if (error instanceof PlaidError && error.isNotReady) {
+      result.warnings.push('Plaid is still preparing holdings. Sync again shortly.');
+    } else {
+      await recordItemError(item.id, error);
+      throw error;
+    }
+  }
+
+  await db
+    .update(plaidItems)
+    .set({
+      status: 'active',
+      errorCode: null,
+      lastSuccessfulSync: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(plaidItems.id, item.id));
+
+  return result;
+}
+
+async function syncAccounts(plaidItemId: string, accessToken: string): Promise<number> {
+  const fetched = await getBalances(accessToken);
+  const now = new Date();
+
+  for (const account of fetched) {
+    const normalized = normalizeAccount(account);
+    await db
+      .insert(accounts)
+      .values({ plaidItemId, ...normalized, balanceAsOf: now })
+      .onConflictDoUpdate({
+        target: accounts.providerAccountId,
+        set: {
+          plaidItemId,
+          name: normalized.name,
+          officialName: normalized.officialName,
+          type: normalized.type,
+          subtype: normalized.subtype,
+          mask: normalized.mask,
+          currentBalance: normalized.currentBalance,
+          availableBalance: normalized.availableBalance,
+          currency: normalized.currency,
+          balanceAsOf: now,
+          updatedAt: now,
+        },
+      });
+  }
+
+  return fetched.length;
+}
+
+/** provider account id → Slope account id, for the accounts of one Item. */
+async function accountIdMap(plaidItemId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: accounts.id, providerAccountId: accounts.providerAccountId })
+    .from(accounts)
+    .where(eq(accounts.plaidItemId, plaidItemId));
+  return new Map(rows.map((r) => [r.providerAccountId, r.id]));
+}
+
+async function syncItemTransactions(
+  item: PlaidItem,
+  accessToken: string,
+): Promise<{ added: number; updated: number; removed: number }> {
+  const byProviderId = await accountIdMap(item.id);
+  const counts = { added: 0, updated: 0, removed: 0 };
+
+  let cursor = item.transactionsCursor;
+  let hasMore = true;
+  let restarted = false;
+
+  while (hasMore) {
+    let page;
+    try {
+      page = await syncTransactions(accessToken, cursor);
+    } catch (error) {
+      // Plaid invalidates a cursor if the Item changed mid-pagination. The
+      // documented remedy is to restart from the last committed cursor.
+      if (
+        error instanceof PlaidError &&
+        error.code === 'TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION' &&
+        !restarted
+      ) {
+        restarted = true;
+        cursor = item.transactionsCursor;
+        continue;
+      }
+      throw error;
+    }
+
+    for (const txn of [...page.added, ...page.modified]) {
+      const accountId = byProviderId.get(txn.account_id);
+      if (!accountId) continue; // Belongs to an account this Item no longer exposes.
+
+      const normalized = normalizeTransaction(txn);
+
+      // A posted transaction supersedes the pending one it came from. Plaid
+      // also reports the pending id under `removed`, but relying on both means
+      // a missed removal notice cannot produce a double charge.
+      if (normalized.providerPendingTransactionId) {
+        await db
+          .delete(transactions)
+          .where(
+            eq(transactions.providerTransactionId, normalized.providerPendingTransactionId),
+          );
+      }
+
+      const inserted = await db
+        .insert(transactions)
+        .values({
+          accountId,
+          providerTransactionId: normalized.providerTransactionId,
+          providerPendingTransactionId: normalized.providerPendingTransactionId,
+          merchantName: normalized.merchantName,
+          originalDescription: normalized.originalDescription,
+          amount: normalized.amount,
+          currency: normalized.currency,
+          date: normalized.date,
+          pending: normalized.pending,
+          providerCategoryPrimary: normalized.providerCategoryPrimary,
+          providerCategoryDetailed: normalized.providerCategoryDetailed,
+        })
+        .onConflictDoUpdate({
+          target: transactions.providerTransactionId,
+          set: {
+            accountId,
+            providerPendingTransactionId: normalized.providerPendingTransactionId,
+            merchantName: normalized.merchantName,
+            originalDescription: normalized.originalDescription,
+            amount: normalized.amount,
+            currency: normalized.currency,
+            date: normalized.date,
+            pending: normalized.pending,
+            providerCategoryPrimary: normalized.providerCategoryPrimary,
+            providerCategoryDetailed: normalized.providerCategoryDetailed,
+            updatedAt: new Date(),
+          },
+        })
+        .returning({ inserted: raw<boolean>`(xmax = 0)` });
+
+      if (inserted[0]?.inserted) counts.added += 1;
+      else counts.updated += 1;
+    }
+
+    if (page.removed.length > 0) {
+      const deleted = await db
+        .delete(transactions)
+        .where(inArray(transactions.providerTransactionId, page.removed))
+        .returning({ id: transactions.id });
+      counts.removed += deleted.length;
+    }
+
+    // Commit the cursor only once this page's writes have landed. A crash
+    // before this point replays the page, which the upserts absorb.
+    cursor = page.nextCursor;
+    hasMore = page.hasMore;
+    await db
+      .update(plaidItems)
+      .set({ transactionsCursor: cursor, updatedAt: new Date() })
+      .where(eq(plaidItems.id, item.id));
+  }
+
+  return counts;
+}
+
+async function syncItemHoldings(plaidItemId: string, accessToken: string): Promise<number> {
+  const { holdings, securities: fetchedSecurities } = await getHoldings(accessToken);
+  const byProviderId = await accountIdMap(plaidItemId);
+  const now = new Date();
+
+  const securityIdMap = new Map<string, string>();
+  for (const security of fetchedSecurities) {
+    const normalized = normalizeSecurity(security);
+    const [row] = await db
+      .insert(securities)
+      .values({ ...normalized, updatedAt: now })
+      .onConflictDoUpdate({
+        target: securities.providerSecurityId,
+        set: {
+          ticker: normalized.ticker,
+          name: normalized.name,
+          type: normalized.type,
+          closePrice: normalized.closePrice,
+          closePriceAsOf: normalized.closePriceAsOf,
+          currency: normalized.currency,
+          updatedAt: now,
+        },
+      })
+      .returning({ id: securities.id });
+    securityIdMap.set(normalized.providerSecurityId, row.id);
+  }
+
+  const touched = new Map<string, string[]>();
+  let count = 0;
+
+  for (const holding of holdings) {
+    const normalized = normalizeHolding(holding);
+    const accountId = byProviderId.get(normalized.providerAccountId);
+    const securityId = securityIdMap.get(normalized.providerSecurityId);
+    if (!accountId || !securityId) continue;
+
+    await db
+      .insert(investmentHoldings)
+      .values({
+        accountId,
+        securityId,
+        quantity: normalized.quantity,
+        institutionPrice: normalized.institutionPrice,
+        institutionValue: normalized.institutionValue,
+        costBasis: normalized.costBasis,
+        currency: normalized.currency,
+        asOf: now,
+      })
+      .onConflictDoUpdate({
+        target: [investmentHoldings.accountId, investmentHoldings.securityId],
+        set: {
+          quantity: normalized.quantity,
+          institutionPrice: normalized.institutionPrice,
+          institutionValue: normalized.institutionValue,
+          costBasis: normalized.costBasis,
+          currency: normalized.currency,
+          asOf: now,
+        },
+      });
+
+    touched.set(accountId, [...(touched.get(accountId) ?? []), securityId]);
+    count += 1;
+  }
+
+  // A position that was sold no longer appears in the response, so it has to be
+  // removed rather than left behind as a stale holding.
+  for (const [accountId, securityIds] of touched) {
+    await db
+      .delete(investmentHoldings)
+      .where(
+        and(
+          eq(investmentHoldings.accountId, accountId),
+          notInArray(investmentHoldings.securityId, securityIds),
+        ),
+      );
+  }
+
+  return count;
+}
+
+/** Record why an Item stopped working, for display on the Accounts page. */
+async function recordItemError(plaidItemId: string, error: unknown): Promise<void> {
+  if (!(error instanceof PlaidError)) return;
+
+  const status = error.needsReconnect
+    ? 'reconnect_required'
+    : error.isRevoked
+      ? 'revoked'
+      : 'active';
+
+  await db
+    .update(plaidItems)
+    .set({ status, errorCode: error.code, updatedAt: new Date() })
+    .where(eq(plaidItems.id, plaidItemId));
+}

@@ -3,7 +3,7 @@
   <path d="M34 88.6C54 87 70 75.2 94 36.8" fill="none" stroke="url(#g)" stroke-width="8.8" stroke-linecap="round"/>
   <defs>
     <linearGradient id="g" x1="34" y1="88.6" x2="94" y2="36.8" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#6366F1"/><stop offset="1" stop-color="#8B7CF6"/>
+      <stop stop-color="#B8B8FF"/><stop offset="1" stop-color="#D3D3FF"/>
     </linearGradient>
   </defs>
 </svg>
