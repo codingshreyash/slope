@@ -102,6 +102,7 @@ no-op — that property is what `tests/plaid-sync.test.ts` exists to defend.
 | `pnpm lint` | ESLint |
 | `pnpm db:generate` | Generate a migration from schema changes |
 | `pnpm db:migrate` | Apply migrations |
+| `pnpm db:test` | Create and migrate the test database (run automatically by `pnpm test`) |
 | `pnpm db:studio` | Drizzle Studio |
 | `pnpm icons` | Regenerate PNG app icons from the SVG sources |
 | `pnpm plaid:setup` | Prompt for Plaid credentials, verify them, write `.env.local` |
@@ -110,8 +111,11 @@ no-op — that property is what `tests/plaid-sync.test.ts` exists to defend.
 | `pnpm dev:clear` | Remove all financial data, keeping users and passkeys |
 | `pnpm dev:session` | Mint a session without a passkey, for desktop browsers (dev only) |
 
-Tests talk to the database in `.env.local`. Run them against a scratch database,
-not one holding real financial history — `resetDatabase()` truncates.
+Tests run against their own database — `DATABASE_URL` with `_test` appended —
+created and migrated automatically by `pnpm test`. They truncate between cases,
+so this separation is what keeps `pnpm test` from deleting real financial
+history. A guard in the test harness refuses to truncate any database whose name
+does not end in `_test`, so a misconfiguration fails loudly instead of quietly.
 
 ## Architecture
 

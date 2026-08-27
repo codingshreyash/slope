@@ -18,7 +18,9 @@
     "dev:clear": "tsx scripts/dev-clear.mts",
     "dev:session": "tsx scripts/dev-session.mts",
     "plaid:setup": "tsx scripts/plaid-setup.mts",
-    "plaid:check": "tsx scripts/plaid-setup.mts --check"
+    "plaid:check": "tsx scripts/plaid-setup.mts --check",
+    "db:test": "tsx scripts/test-db.mts",
+    "pretest": "tsx scripts/test-db.mts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",

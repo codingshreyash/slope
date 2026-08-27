@@ -1,8 +1,25 @@
 import { config } from 'dotenv';
+import { testDatabaseUrl } from '../scripts/test-db.mjs';
 
 // Tests read .env.local so the DB harness points at the local container.
 // Anything missing is filled with a deterministic test value below.
 config({ path: '.env.local', quiet: true });
+
+/*
+ * Point every test at a SEPARATE database.
+ *
+ * The suite truncates between tests. Sharing the development database means
+ * the first `pnpm test` after connecting a real institution silently deletes
+ * real financial history — which is exactly the class of quiet destruction
+ * this project exists to avoid. `pretest` creates and migrates it; a guard in
+ * tests/helpers/db.ts refuses to truncate any database not named `*_test`.
+ */
+if (process.env.DATABASE_URL) {
+  process.env.DATABASE_URL = testDatabaseUrl(
+    process.env.DATABASE_URL,
+    process.env.TEST_DATABASE_URL,
+  );
+}
 
 Object.defineProperty(process.env, 'NODE_ENV', {
   value: 'test',
