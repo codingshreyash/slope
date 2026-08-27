@@ -3,10 +3,10 @@ import { ScreenHeading } from '@/components/Placeholder';
 
 /** Spec §4: everything that isn't a primary question lives here. */
 const SECTIONS = [
-  { href: '/subscriptions', label: 'Subscriptions', hint: 'Recurring services and price changes' },
-  { href: '/transactions', label: 'Transactions', hint: 'Search, recategorize, split, exclude' },
-  { href: '/accounts', label: 'Accounts', hint: 'Linked institutions and balances' },
-  { href: '/settings', label: 'Settings', hint: 'Rules, notifications, passkeys' },
+  { href: '/accounts', label: 'Accounts', hint: 'Linked institutions and balances', ready: true },
+  { href: '/transactions', label: 'Transactions', hint: 'Recent activity', ready: true },
+  { href: '/subscriptions', label: 'Subscriptions', hint: 'Recurring services and price changes', ready: false },
+  { href: '/settings', label: 'Settings', hint: 'Rules, notifications, passkeys', ready: false },
 ] as const;
 
 export default function MorePage() {
@@ -21,7 +21,9 @@ export default function MorePage() {
               className="flex items-center justify-between px-5 py-4 transition-colors active:bg-card-active"
             >
               <span>
-                <span className="block text-body text-text">{s.label}</span>
+                <span className={`block text-body ${s.ready ? 'text-text' : 'text-text-muted'}`}>
+                  {s.label}
+                </span>
                 <span className="mt-0.5 block text-label text-text-muted">{s.hint}</span>
               </span>
               <svg
@@ -43,7 +45,7 @@ export default function MorePage() {
         ))}
       </ul>
       <p className="mt-4 px-1 text-label text-text-muted">
-        These open in later phases.
+        Subscriptions and Settings open in later phases.
       </p>
     </>
   );

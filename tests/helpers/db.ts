@@ -6,7 +6,10 @@ import { sql } from '@/db';
  * that would break in production breaks here first.
  */
 export async function resetDatabase(): Promise<void> {
-  await sql`TRUNCATE TABLE sessions, webauthn_challenges, webauthn_credentials, users RESTART IDENTITY CASCADE`;
+  await sql`TRUNCATE TABLE
+    sessions, webauthn_challenges, webauthn_credentials, users,
+    transactions, investment_holdings, securities, accounts, plaid_items, institutions
+  RESTART IDENTITY CASCADE`;
 }
 
 export async function closeDatabase(): Promise<void> {
