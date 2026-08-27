@@ -1,26 +1,101 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * Slope design tokens (spec §20).
+ *
+ * Dark mode is the only mode. Color carries information, not decoration —
+ * purple means trajectory, semantic colors mean direction worth noticing, and
+ * everything else is greyscale hierarchy. Never write a raw hex in a component.
+ */
+@theme {
+  --color-bg: #0b0b0d;
+  --color-surface: #121216;
+  --color-card: #18181d;
+  --color-card-active: #202027;
+  --color-border: #29292f;
+
+  --color-text: #f4f4f5;
+  --color-text-secondary: #a1a1aa;
+  --color-text-muted: #71717a;
+
+  --color-brand: #7c6cf2;
+  --color-brand-from: #6366f1;
+  --color-brand-to: #8b7cf6;
+
+  --color-positive: #32d583;
+  --color-negative: #f97066;
+  --color-warning: #fdb022;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* Spec §20 type scale. */
+  --text-hero: 2.5rem;      /* 40px — net worth */
+  --text-hero--line-height: 1.05;
+  --text-metric: 1.625rem;  /* 26px — major metrics */
+  --text-metric--line-height: 1.15;
+  --text-body: 0.9375rem;   /* 15px */
+  --text-body--line-height: 1.45;
+  --text-label: 0.6875rem;  /* 11px */
+  --text-label--line-height: 1.3;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-bg);
+    /* Stops iOS from rubber-banding the whole app shell. */
+    overscroll-behavior-y: none;
+    -webkit-text-size-adjust: 100%;
+  }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /*
+   * Every financial value is tabular (spec §20). Applied by default so a
+   * number can never jitter between renders because someone forgot the class.
+   */
+  .tnum,
+  [data-money] {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1, "cv05" 1;
+  }
+
+  /* No blue tap flash, no accidental text selection on chrome. */
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-brand) 35%, transparent);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer utilities {
+  .safe-top {
+    padding-top: env(safe-area-inset-top);
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .safe-x {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

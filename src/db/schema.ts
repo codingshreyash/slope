@@ -83,10 +83,17 @@ export const webauthnChallenges = pgTable('webauthn_challenges', {
  * The cookie carries a random token; only its SHA-256 is stored, so a database
  * leak does not hand over live sessions.
  *
- * `lastAuthAt` is separate from `createdAt` because of the PWA re-auth rule
- * (spec §18): a session may live for days, but after ~5 minutes in the
- * background the user must re-present their passkey. Re-authenticating bumps
- * `lastAuthAt` without minting a new session.
+ * Three timestamps, because the PWA re-auth rule (spec §18) needs to
+ * distinguish three different things:
+ *
+ *   - `expiresAt`  — the session is gone; sign in from scratch.
+ *   - `lastAuthAt` — when a passkey was actually presented.
+ *   - `lastSeenAt` — the last authenticated request.
+ *
+ * The lock rule is `now - lastSeenAt > 5 minutes`, which is literally "five
+ * minutes in the background": active use keeps it unlocked, backgrounding the
+ * app locks it. Re-authenticating bumps `lastAuthAt` without minting a new
+ * session, so the user is not signed out — only re-verified.
  */
 export const sessions = pgTable('sessions', {
   /** SHA-256 (hex) of the cookie token. Never the token itself. */
@@ -96,6 +103,7 @@ export const sessions = pgTable('sessions', {
     .references(() => users.id, { onDelete: 'cascade' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   lastAuthAt: timestamp('last_auth_at', { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   credentialId: text('credential_id').references(() => webauthnCredentials.id, {
     onDelete: 'set null',

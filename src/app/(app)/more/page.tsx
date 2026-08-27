@@ -1,0 +1,50 @@
+import Link from 'next/link';
+import { ScreenHeading } from '@/components/Placeholder';
+
+/** Spec §4: everything that isn't a primary question lives here. */
+const SECTIONS = [
+  { href: '/subscriptions', label: 'Subscriptions', hint: 'Recurring services and price changes' },
+  { href: '/transactions', label: 'Transactions', hint: 'Search, recategorize, split, exclude' },
+  { href: '/accounts', label: 'Accounts', hint: 'Linked institutions and balances' },
+  { href: '/settings', label: 'Settings', hint: 'Rules, notifications, passkeys' },
+] as const;
+
+export default function MorePage() {
+  return (
+    <>
+      <ScreenHeading>More</ScreenHeading>
+      <ul className="overflow-hidden rounded-xl border border-border bg-card">
+        {SECTIONS.map((s, i) => (
+          <li key={s.href} className={i > 0 ? 'border-t border-border' : undefined}>
+            <Link
+              href={s.href}
+              className="flex items-center justify-between px-5 py-4 transition-colors active:bg-card-active"
+            >
+              <span>
+                <span className="block text-body text-text">{s.label}</span>
+                <span className="mt-0.5 block text-label text-text-muted">{s.hint}</span>
+              </span>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="text-text-muted"
+                aria-hidden
+              >
+                <path d="m6 3.5 5 4.5-5 4.5" />
+              </svg>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 px-1 text-label text-text-muted">
+        These open in later phases.
+      </p>
+    </>
+  );
+}
