@@ -1,0 +1,22 @@
+# Local development database only. Production uses managed Postgres (Neon).
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: slope-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: slope
+      POSTGRES_PASSWORD: slope
+      POSTGRES_DB: slope
+    ports:
+      - "5433:5432"
+    volumes:
+      - slope-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U slope -d slope"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  slope-pgdata:

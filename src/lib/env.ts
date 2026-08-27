@@ -1,0 +1,72 @@
+/**
+ * Environment validation. Fails loudly at first access rather than producing a
+ * wrong number three screens later.
+ *
+ * Deliberately NOT importing `server-only`: this module is also loaded by
+ * migration and cron scripts running under plain Node. The guard against
+ * leaking it into a client bundle is the test in __tests__/no-secret-leaks.test.ts,
+ * which fails the build if a "use client" module reaches this file.
+ */
+
+import { z } from 'zod';
+import { decodeKey } from './crypto';
+
+const base64Key = z.string().min(1, 'SLOPE_ENCRYPTION_KEY is required').superRefine((v, ctx) => {
+  try {
+    decodeKey(v);
+  } catch (e) {
+    ctx.addIssue({ code: 'custom', message: (e as Error).message });
+  }
+});
+
+const ianaTimeZone = z.string().superRefine((v, ctx) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: v });
+  } catch {
+    ctx.addIssue({ code: 'custom', message: `${v} is not a valid IANA time zone.` });
+  }
+});
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  SLOPE_ENCRYPTION_KEY: base64Key,
+  SLOPE_TZ: ianaTimeZone.default('America/New_York'),
+  SLOPE_ORIGIN: z.string().url('SLOPE_ORIGIN must be an absolute URL'),
+  SLOPE_RP_ID: z.string().min(1),
+  SLOPE_RP_NAME: z.string().min(1).default('Slope'),
+
+  // Phase 1. Optional until Plaid is wired so Phase 0 can boot without them.
+  PLAID_CLIENT_ID: z.string().optional(),
+  PLAID_SECRET: z.string().optional(),
+  PLAID_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+
+  CRON_SECRET: z.string().min(16, 'CRON_SECRET must be at least 16 characters').optional(),
+});
+
+export type Env = z.infer<typeof schema>;
+
+let cached: Env | undefined;
+
+export function env(): Env {
+  if (cached) return cached;
+
+  const parsed = schema.safeParse(process.env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((i) => `  ${i.path.join('.') || '(root)'}: ${i.message}`)
+      .join('\n');
+    throw new Error(
+      `Invalid environment. Slope will not start with a configuration it cannot trust.\n${details}\n` +
+        `See .env.example.`,
+    );
+  }
+  cached = parsed.data;
+  return cached;
+}
+
+/** Test-only. Clears the memoized parse so a test can vary process.env. */
+export function resetEnvCache(): void {
+  cached = undefined;
+}
