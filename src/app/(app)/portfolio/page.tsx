@@ -109,10 +109,12 @@ export default async function PortfolioPage() {
           })}
 
           <p className="px-1 text-label leading-relaxed text-text-muted">
-            Totals are the sum of positions, which can legitimately differ from the
-            account balance on Accounts — uninvested cash is part of the balance but is
-            not always reported as a holding. Values are the institution&apos;s own marks,
-            as of the last sync. Returns, allocation and benchmarks arrive in Phase 5.
+            Totals are the sum of the positions above, so what is listed always adds up to
+            what is shown. That can differ in either direction from the account balance on
+            Accounts: the institution reports the two separately, and cash, settlement
+            timing and sub-cent marks all move them apart. Values are the
+            institution&apos;s own marks, as of the last sync. Returns, allocation and
+            benchmarks arrive in Phase 5.
           </p>
         </div>
       )}

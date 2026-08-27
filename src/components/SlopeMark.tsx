@@ -15,8 +15,8 @@ export function SlopeMark({ className }: { className?: string }) {
       />
       <defs>
         <linearGradient id="slope-mark-gradient" x1="26" y1="97" x2="101" y2="31" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#B8B8FF" />
-          <stop offset="1" stopColor="#D3D3FF" />
+          <stop stopColor="#6366F1" />
+          <stop offset="1" stopColor="#8B7CF6" />
         </linearGradient>
       </defs>
     </svg>

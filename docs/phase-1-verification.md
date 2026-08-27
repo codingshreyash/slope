@@ -165,6 +165,23 @@ Deliberately absent, and not a gap to report:
 - **Slope's own categories, rules, splits, transfer detection, net worth,
   returns.** Phases 2 and 5.
 
+## A faster path when Link's UI is in the way
+
+Sandbox can mint a public token directly, skipping the Link dialog entirely:
+
+```bash
+CID=$(grep '^PLAID_CLIENT_ID=' .env.local | sed 's/.*="\(.*\)"/\1/')
+SEC=$(grep '^PLAID_SECRET=' .env.local | sed 's/.*="\(.*\)"/\1/')
+curl -s -X POST https://sandbox.plaid.com/sandbox/public_token/create \
+  -H 'Content-Type: application/json' \
+  -d "{\"client_id\":\"$CID\",\"secret\":\"$SEC\",\"institution_id\":\"ins_109508\",\"initial_products\":[\"transactions\",\"investments\"]}"
+```
+
+Then POST the `public_token` to Slope's own exchange endpoint with a session cookie
+(`pnpm dev:session` mints one) and an `Origin` header. This exercises everything
+Slope owns and skips only Plaid's hosted UI — useful for repeated runs, and the
+only practical route under browser automation.
+
 ## Recording results
 
 Append findings to `tasks/todo.md` under Phase 1's review section. For each

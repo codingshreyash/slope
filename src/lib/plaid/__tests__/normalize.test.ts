@@ -206,6 +206,30 @@ describe('securities and holdings', () => {
     expect(normalized.costBasis).toBe(980012n);
   });
 
+  it('rounds a sub-cent mark to the nearest cent', () => {
+    // Plaid reports institution_value at more than two decimal places
+    // (115.57268, 1855.875 are real sandbox values). Each is rounded on
+    // ingestion so the stored figure is the one that gets displayed.
+    expect(normalizeHolding(holding({ institution_value: 115.57268 })).institutionValue).toBe(11557n);
+    expect(normalizeHolding(holding({ institution_value: 1855.875 })).institutionValue).toBe(185588n);
+    expect(normalizeHolding(holding({ institution_value: 636.309 })).institutionValue).toBe(63631n);
+  });
+
+  it('rounds each position before summing, so the parts add up to the total', () => {
+    // Rounding per position and then summing can differ by a cent from summing
+    // the raw values and rounding once — and it is the right choice, because
+    // the positions Slope displays must add up to the total Slope displays.
+    // Real sandbox values from Plaid 401k.
+    const raw = [2.11, 20.84, 115.57268, 430, 636.309, 948.08, 1373.6865, 1855.875, 7397.49, 12345.67];
+    const perPosition = raw
+      .map((v) => normalizeHolding(holding({ institution_value: v })).institutionValue!)
+      .reduce((a, b) => a + b, 0n);
+
+    expect(perPosition).toBe(2512564n);
+    // Summing the floats first would have produced 2512563.
+    expect(BigInt(Math.round(raw.reduce((a, b) => a + b, 0) * 100))).toBe(2512563n);
+  });
+
   it('refuses a holding value with no currency', () => {
     expect(() =>
       normalizeHolding(holding({ iso_currency_code: null, unofficial_currency_code: null })),
