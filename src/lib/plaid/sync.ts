@@ -19,8 +19,6 @@ import {
   transactions,
   type PlaidItem,
 } from '@/db/schema';
-import { open, seal } from '@/lib/crypto';
-import { env } from '@/lib/env';
 import {
   PlaidError,
   exchangePublicToken,
@@ -36,9 +34,9 @@ import {
   normalizeSecurity,
   normalizeTransaction,
 } from './normalize';
+import { openAccessToken, sealAccessToken } from './token';
 
-/** AAD context for sealed access tokens. See lib/crypto.ts. */
-const TOKEN_CONTEXT = 'plaid_access_token';
+export { openAccessToken, sealAccessToken };
 
 export interface SyncResult {
   itemId: string;
@@ -51,14 +49,6 @@ export interface SyncResult {
   /** Products this Item does not offer. Not an error, just absence. */
   skipped: string[];
   warnings: string[];
-}
-
-export function sealAccessToken(token: string): string {
-  return seal(token, TOKEN_CONTEXT, env().SLOPE_ENCRYPTION_KEY);
-}
-
-export function openAccessToken(sealed: string): string {
-  return open(sealed, TOKEN_CONTEXT, env().SLOPE_ENCRYPTION_KEY);
 }
 
 /**

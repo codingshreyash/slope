@@ -89,10 +89,12 @@ export default async function AccountsPage() {
                         className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 last:border-b-0"
                       >
                         <span className="min-w-0">
-                          <span className="block truncate text-body text-text">
-                            {account.name}
+                          {/* The name truncates; the mask does not, since it is
+                              how the account is told apart from its siblings. */}
+                          <span className="flex items-baseline gap-1 text-body text-text">
+                            <span className="truncate">{account.name}</span>
                             {account.mask ? (
-                              <span className="text-text-muted"> ····{account.mask}</span>
+                              <span className="shrink-0 text-text-muted">····{account.mask}</span>
                             ) : null}
                           </span>
                           <span className="mt-0.5 block text-label text-text-muted">

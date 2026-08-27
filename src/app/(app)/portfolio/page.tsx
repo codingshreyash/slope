@@ -108,9 +108,11 @@ export default async function PortfolioPage() {
             );
           })}
 
-          <p className="px-1 text-label text-text-muted">
-            Values are the institution&apos;s own marks, as of the last sync. Returns,
-            allocation and benchmarks arrive in Phase 5.
+          <p className="px-1 text-label leading-relaxed text-text-muted">
+            Totals are the sum of positions, which can legitimately differ from the
+            account balance on Accounts — uninvested cash is part of the balance but is
+            not always reported as a holding. Values are the institution&apos;s own marks,
+            as of the last sync. Returns, allocation and benchmarks arrive in Phase 5.
           </p>
         </div>
       )}

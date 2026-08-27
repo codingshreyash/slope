@@ -6,10 +6,15 @@ infrastructure, with their own Plaid credentials.
 
 Slope is read-only. It cannot move money, and it is not built to.
 
-**Status: Phase 0 (foundation) complete.** Authentication, the database layer,
-the money primitives, and the PWA shell are in place. No financial data yet —
-Plaid integration is Phase 1. See [tasks/todo.md](tasks/todo.md) for the plan
-and [tasks/spec.md](tasks/spec.md) for the product specification.
+**Status: Phase 1 (Plaid) code complete.** You can link an institution, see its
+accounts and balances, browse transactions, and see investment holdings. Sync is
+manual and idempotent. Net worth, categories, cash flow and returns are Phases 2
+onward.
+
+See [tasks/todo.md](tasks/todo.md) for the plan, [tasks/spec.md](tasks/spec.md)
+for the product specification, and
+[docs/phase-1-verification.md](docs/phase-1-verification.md) for the runbook to
+follow after connecting a real institution.
 
 ---
 
@@ -60,6 +65,24 @@ pnpm dev
 Open http://localhost:3000. The first visit lands on setup, where you create a
 passkey and claim the deployment. On a Mac that is Touch ID; on iPhone, Face ID.
 
+### Connecting an institution
+
+Add your Plaid credentials to `.env.local`:
+
+```
+PLAID_CLIENT_ID="..."
+PLAID_SECRET="..."
+PLAID_ENV="sandbox"   # or "production"
+```
+
+Slope requests only the `transactions` and `investments` products. It has no
+access to payment initiation, transfers, or account and routing numbers, and it
+cannot move money.
+
+Then go to **More → Accounts → Connect account**. After linking, **Sync** pulls
+fresh balances, incremental transactions, and holdings. Running it twice is a
+no-op — that property is what `tests/plaid-sync.test.ts` exists to defend.
+
 ## Scripts
 
 | Command | What it does |
@@ -73,6 +96,9 @@ passkey and claim the deployment. On a Mac that is Touch ID; on iPhone, Face ID.
 | `pnpm db:migrate` | Apply migrations |
 | `pnpm db:studio` | Drizzle Studio |
 | `pnpm icons` | Regenerate PNG app icons from the SVG sources |
+| `pnpm dev:seed` | Insert demo financial data for looking at the UI (dev only) |
+| `pnpm dev:clear` | Remove all financial data, keeping users and passkeys |
+| `pnpm dev:session` | Mint a session without a passkey, for desktop browsers (dev only) |
 
 Tests talk to the database in `.env.local`. Run them against a scratch database,
 not one holding real financial history — `resetDatabase()` truncates.
@@ -89,7 +115,13 @@ src/
     crypto.ts     AES-256-GCM seal/open for secrets at rest.
     env.ts        Fail-fast environment validation.
     auth/         Passkeys, sessions, the idle lock.
+    plaid/
+      client.ts     Six endpoints, on fetch + zod. No SDK.
+      normalize.ts  Plaid shapes → Slope records. The sign flip lives here.
+      sync.ts       Linking and idempotent synchronization.
+      token.ts      Sealing and opening access tokens.
 drizzle/          Generated SQL migrations.
+docs/             Verification runbooks.
 tests/            Integration tests and structural boundary guards.
 ```
 
@@ -123,8 +155,13 @@ ones that catch a wrong number:
   `1.005` parses to `101`, not `100`.
 - Splitting `$10.00` three ways yields `$3.34 / $3.33 / $3.33`, and the parts
   always sum back to the original — verified across many amounts and split counts.
-- Adding USD to EUR throws rather than guessing a rate.
+- Adding USD to EUR throws rather than guessing a rate. An amount that arrives
+  from Plaid with no currency is refused, not defaulted to USD.
 - The idle lock is tested by injecting time, not by waiting.
+- Plaid's sign convention is inverted exactly once, at the adapter boundary. A
+  purchase Plaid reports as `+24.50` is stored as `-2450`.
+- Syncing twice leaves the database identical to syncing once, including when a
+  page is replayed and when a pending charge posts under a new id.
 
 ## License
 
