@@ -9,6 +9,9 @@ import { plaidErrorResponse } from '@/lib/plaid/errors';
  * The access token is sealed before it touches the database and is never part
  * of this response (spec §17).
  */
+// A newly linked institution is fetched live, and one item can take 35s.
+export const maxDuration = 300;
+
 export async function POST(request: Request) {
   const guard = await requireUnlockedApi(request, 'plaid:exchange', 10);
   if ('response' in guard) return guard.response;

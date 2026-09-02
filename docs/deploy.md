@@ -109,6 +109,13 @@ possible for the first time; localhost could never satisfy it.
 - **Rate limiting is in-process.** Vercel may run several instances, in which
   case the limits bound each one rather than the deployment. See the threat
   model.
-- **The cron has 60 seconds.** Syncing four institutions takes most of that. If
-  it starts timing out, the fix is to sync one institution per invocation
-  rather than raising the ceiling.
+- **The cron reads cached balances, not live ones.** Asking four institutions
+  for live balances measured 55 seconds of a 60-second budget — Capital One
+  alone took 34 — and the job was dying at its limit, recording nothing. It now
+  calls `/accounts/get` and finishes in about 8 seconds. The figures are hours
+  old at worst, and a missed run leaves a permanent hole in the net-worth chart,
+  so stale beats absent here.
+- **Manual sync still fetches live and is allowed 300 seconds.** Someone tapped
+  the button and is waiting for a current number, so it pays the full cost. If
+  Vercel's plan ever caps below that, sync one institution per request rather
+  than silently falling back to cached figures on a screen that says otherwise.
