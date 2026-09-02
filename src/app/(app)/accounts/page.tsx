@@ -145,9 +145,9 @@ export default async function AccountsPage() {
         </div>
       )}
 
-      <p className="mt-5 px-1 text-label text-text-muted">
+      <p className="mt-5 px-1 text-label leading-relaxed text-text-muted">
         Balances are shown exactly as the institution reports them — a credit-card balance is
-        an amount owed, not a negative asset. Net worth arrives in Phase 2.
+        an amount owed, not a negative asset. Net worth flips that sign once, on Home.
       </p>
     </>
   );
