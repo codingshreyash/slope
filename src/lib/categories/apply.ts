@@ -16,7 +16,7 @@
  */
 
 import 'server-only';
-import { and, eq, inArray, isNotNull, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { db } from '@/db';
 import { categories, categorizationRules, transactionSplits, transactions } from '@/db/schema';
 import { classify, type Rule } from './classify';
@@ -136,7 +136,14 @@ async function applyTransferMatching(slugToId: Map<string, string>): Promise<num
       date: transactions.date,
     })
     .from(transactions)
-    .where(or(ne(transactions.categorySource, 'manual'), eq(transactions.categorySource, '')));
+    /*
+     * `category_source <> 'manual'` evaluates to NULL — not true — for a row
+     * whose source is NULL, so SQL would silently exclude every
+     * freshly-synced transaction from transfer matching. Today classification
+     * always runs first and leaves no NULLs, but relying on that ordering to
+     * avoid hiding real transfers is not a guarantee worth depending on.
+     */
+    .where(or(isNull(transactions.categorySource), ne(transactions.categorySource, 'manual')));
 
   const pairs = matchTransfers(candidates);
 

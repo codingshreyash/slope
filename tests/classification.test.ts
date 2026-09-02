@@ -392,3 +392,22 @@ describe('reimbursement splitting against the database', () => {
     expect(parts.find((p) => p.categorySlug === 'other_spending')?.categoryKind).toBe('spending');
   });
 });
+
+describe('transfer matching sees freshly synced transactions', () => {
+  it('pairs legs that have not been classified yet', async () => {
+    // `category_source <> 'manual'` is NULL for an unclassified row, so a
+    // naive predicate excludes exactly the transactions a first sync creates —
+    // hiding real transfers as income and spending.
+    const { checking, savings } = await makeAccounts();
+    const out = await addTransaction({ accountId: checking, amount: -100000n, date: '2026-03-14' });
+    const inn = await addTransaction({ accountId: savings, amount: 100000n, date: '2026-03-14' });
+
+    const rows = await db.select().from(transactions);
+    expect(rows.every((r) => r.categorySource === null)).toBe(true);
+
+    const summary = await applyClassification();
+    expect(summary.transferPairs).toBe(1);
+    expect(await slugOf(out)).toBe('transfer');
+    expect(await slugOf(inn)).toBe('transfer');
+  });
+});
