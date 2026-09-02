@@ -3,6 +3,7 @@ import { db } from '@/db';
 import { plaidItems } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { requireUnlockedApi } from '@/lib/auth/api-guard';
+import { env } from '@/lib/env';
 import { createLinkToken } from '@/lib/plaid/client';
 import { openAccessToken } from '@/lib/plaid/sync';
 import { plaidErrorResponse } from '@/lib/plaid/errors';
@@ -32,7 +33,11 @@ export async function POST(request: Request) {
       accessToken = openAccessToken(item.accessToken);
     }
 
-    const linkToken = await createLinkToken({ userId: guard.user.id, accessToken });
+    const linkToken = await createLinkToken({
+      userId: guard.user.id,
+      accessToken,
+      redirectUri: env().PLAID_REDIRECT_URI,
+    });
     // The Link token is a short-lived, single-purpose credential meant for the
     // browser. The access token it may later produce is not, and never leaves
     // the server.

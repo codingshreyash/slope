@@ -41,6 +41,13 @@ const schema = z.object({
   PLAID_CLIENT_ID: z.string().optional(),
   PLAID_SECRET: z.string().optional(),
   PLAID_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+  /*
+   * Required only for OAuth institutions, which most large US banks now are.
+   * Plaid sends the browser here after the bank's own login, so it must be
+   * registered verbatim in the Plaid dashboard under Developers → API. Leave
+   * unset and Link still works for non-OAuth institutions.
+   */
+  PLAID_REDIRECT_URI: z.string().url('PLAID_REDIRECT_URI must be an absolute URL').optional(),
 
   CRON_SECRET: z.string().min(16, 'CRON_SECRET must be at least 16 characters').optional(),
 });
