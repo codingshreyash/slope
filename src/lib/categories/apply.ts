@@ -16,10 +16,11 @@
  */
 
 import 'server-only';
-import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { db } from '@/db';
 import { categories, categorizationRules, transactionSplits, transactions } from '@/db/schema';
 import { classify, type Rule } from './classify';
+import { UNCATEGORIZED } from './taxonomy';
 import { reimbursementSplit } from './splits';
 import { seedCategories } from './seed';
 import { TRANSFER } from './taxonomy';
@@ -110,10 +111,27 @@ export async function applyClassification(): Promise<ClassificationSummary> {
 
     summary.categorized += 1;
     if (result.source === 'rule') summary.byRule += 1;
-    if (result.categorySlug === 'uncategorized') summary.uncategorized += 1;
   }
 
   summary.transferPairs = await applyTransferMatching(slugToId);
+
+  /*
+   * Counted after transfer matching, not during the loop above.
+   * Matching reclassifies rows that the rules could not place, so a count
+   * taken earlier overstates what is actually left — it read 18 when 2
+   * remained. A summary that is wrong in the reassuring direction is bad;
+   * wrong in the alarming direction still sends someone looking for work that
+   * is already done.
+   */
+  const uncategorizedId = slugToId.get(UNCATEGORIZED);
+  if (uncategorizedId) {
+    const [row] = await db
+      .select({ n: count() })
+      .from(transactions)
+      .where(eq(transactions.categoryId, uncategorizedId));
+    summary.uncategorized = row?.n ?? 0;
+  }
+
   return summary;
 }
 
