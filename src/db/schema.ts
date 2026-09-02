@@ -403,3 +403,60 @@ export type Category = typeof categories.$inferSelect;
 export type CategorizationRule = typeof categorizationRules.$inferSelect;
 export type TransactionSplit = typeof transactionSplits.$inferSelect;
 export type AccountSnapshot = typeof accountSnapshots.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Phase 5 — Portfolio.
+// ---------------------------------------------------------------------------
+
+/**
+ * Money crossing the boundary of an investment account.
+ *
+ * Only EXTERNAL movement belongs here. A buy or a sell moves value between
+ * cash and securities inside the account and changes nothing about how much of
+ * the owner's money is invested; a dividend is return the holdings generated.
+ * Counting either as a contribution would suppress real performance, and
+ * counting a contribution as return would invent it (spec §7).
+ */
+export const investmentCashFlows = pgTable('investment_cash_flows', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  accountId: uuid('account_id')
+    .notNull()
+    .references(() => accounts.id, { onDelete: 'cascade' }),
+  providerTransactionId: text('provider_transaction_id').notNull(),
+  date: date('date', { mode: 'string' }).notNull(),
+  /** Positive into the account, negative out — Slope's usual convention. */
+  amount: bigint('amount', { mode: 'bigint' }).notNull(),
+  currency: text('currency').notNull(),
+  /** 'contribution' | 'withdrawal' | 'internal' */
+  flowType: text('flow_type').notNull(),
+  /** Plaid's own type/subtype, kept so a classification can be re-examined. */
+  providerType: text('provider_type'),
+  providerSubtype: text('provider_subtype'),
+  description: text('description'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('investment_cash_flows_provider_id_key').on(t.providerTransactionId),
+  index('investment_cash_flows_account_date_idx').on(t.accountId, t.date),
+]);
+
+/**
+ * Benchmark price history, e.g. the S&P 500.
+ *
+ * Stored locally so a chart never depends on a third party being up, and so
+ * the same period can be re-read identically tomorrow. `symbol` keeps the door
+ * open for a second benchmark without reshaping anything (spec §7).
+ */
+export const benchmarkPrices = pgTable('benchmark_prices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  symbol: text('symbol').notNull(),
+  date: date('date', { mode: 'string' }).notNull(),
+  /** Closing level in minor units. An index level, not money. */
+  close: bigint('close', { mode: 'bigint' }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('benchmark_prices_symbol_date_key').on(t.symbol, t.date),
+  index('benchmark_prices_date_idx').on(t.date),
+]);
+
+export type InvestmentCashFlow = typeof investmentCashFlows.$inferSelect;
+export type BenchmarkPrice = typeof benchmarkPrices.$inferSelect;

@@ -10,6 +10,7 @@ interface SyncResult {
   transactionsUpdated: number;
   transactionsRemoved: number;
   holdingsSynced: number;
+  cashFlowsSynced: number;
   skipped: string[];
   warnings: string[];
   failed?: string;
@@ -54,6 +55,7 @@ export function SyncButton({ plaidItemId }: { plaidItemId?: string }) {
             ];
             if (r.transactionsRemoved) parts.push(`${r.transactionsRemoved} removed`);
             if (r.holdingsSynced) parts.push(`${r.holdingsSynced} holdings`);
+            if (r.cashFlowsSynced) parts.push(`${r.cashFlowsSynced} investment flows`);
             if (r.skipped.length) parts.push(`no ${r.skipped.join(', ')}`);
             return `${r.institutionName}: ${parts.join(' · ')}${
               r.warnings.length ? ` — ${r.warnings.join(' ')}` : ''

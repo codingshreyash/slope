@@ -22,6 +22,13 @@
       "when": 1788311251252,
       "tag": "0002_lean_stark_industries",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1788317910360,
+      "tag": "0003_bizarre_bloodstrike",
+      "breakpoints": true
     }
   ]
 }

@@ -375,6 +375,59 @@ export async function syncTransactions(
   };
 }
 
+const investmentTransaction = z.object({
+  investment_transaction_id: z.string(),
+  account_id: z.string(),
+  date: z.string(),
+  name: z.string().nullable().optional(),
+  amount: z.number(),
+  type: z.string(),
+  subtype: z.string(),
+  iso_currency_code: z.string().nullable().optional(),
+  unofficial_currency_code: z.string().nullable().optional(),
+});
+
+export type PlaidInvestmentTransaction = z.infer<typeof investmentTransaction>;
+
+/**
+ * Investment transactions — buys, sells, dividends and, critically, the
+ * deposits and withdrawals that must never be counted as performance.
+ *
+ * Paginated by offset rather than a cursor; the endpoint has no sync variant.
+ */
+export async function getInvestmentTransactions(
+  accessToken: string,
+  startDate: string,
+  endDate: string,
+): Promise<PlaidInvestmentTransaction[]> {
+  const all: PlaidInvestmentTransaction[] = [];
+  let offset = 0;
+
+  for (;;) {
+    const result = await call(
+      '/investments/transactions/get',
+      {
+        access_token: accessToken,
+        start_date: startDate,
+        end_date: endDate,
+        options: { count: 500, offset },
+      },
+      z.object({
+        investment_transactions: z.array(investmentTransaction),
+        total_investment_transactions: z.number(),
+      }),
+    );
+
+    all.push(...result.investment_transactions);
+    offset += result.investment_transactions.length;
+
+    if (result.investment_transactions.length === 0) break;
+    if (all.length >= result.total_investment_transactions) break;
+  }
+
+  return all;
+}
+
 export async function getHoldings(accessToken: string): Promise<{
   holdings: PlaidHolding[];
   securities: PlaidSecurity[];

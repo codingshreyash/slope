@@ -13,6 +13,7 @@ import { db } from '@/db';
 import {
   accounts,
   institutions,
+  investmentCashFlows,
   investmentHoldings,
   plaidItems,
   securities,
@@ -25,9 +26,13 @@ import {
   getBalances,
   getHoldings,
   getInstitution,
+  getInvestmentTransactions,
   getItem,
   syncTransactions,
 } from './client';
+import { classifyInvestmentFlow, toSlopeSign } from '@/lib/portfolio/flows';
+import { currencyOf } from './normalize';
+import { fromDecimal } from '@/lib/money';
 import {
   normalizeAccount,
   normalizeHolding,
@@ -48,6 +53,7 @@ export interface SyncResult {
   transactionsUpdated: number;
   transactionsRemoved: number;
   holdingsSynced: number;
+  cashFlowsSynced: number;
   /** Products this Item does not offer. Not an error, just absence. */
   skipped: string[];
   warnings: string[];
@@ -154,6 +160,7 @@ export async function syncAllItems(): Promise<SyncResult[]> {
         transactionsUpdated: 0,
         transactionsRemoved: 0,
         holdingsSynced: 0,
+        cashFlowsSynced: 0,
         skipped: [],
         warnings: [],
         failed: describeFailure(error),
@@ -211,6 +218,7 @@ export async function syncItem(item: PlaidItem): Promise<SyncResult> {
     transactionsUpdated: 0,
     transactionsRemoved: 0,
     holdingsSynced: 0,
+    cashFlowsSynced: 0,
     skipped: [],
     warnings: [],
   };
@@ -258,6 +266,21 @@ export async function syncItem(item: PlaidItem): Promise<SyncResult> {
       throw error;
     } else {
       result.warnings.push(`Holdings failed: ${describeFailure(error)}`);
+    }
+  }
+
+  try {
+    result.cashFlowsSynced = await syncItemCashFlows(item.id, accessToken);
+  } catch (error) {
+    if (error instanceof PlaidError && error.isUnsupportedProduct) {
+      // Already noted by the holdings step if relevant.
+    } else if (error instanceof PlaidError && error.isNotReady) {
+      result.warnings.push('Plaid is still preparing investment history. Sync again shortly.');
+    } else if (error instanceof PlaidError) {
+      await recordItemError(item.id, error);
+      throw error;
+    } else {
+      result.warnings.push(`Investment history failed: ${describeFailure(error)}`);
     }
   }
 
@@ -493,6 +516,60 @@ async function syncItemHoldings(plaidItemId: string, accessToken: string): Promi
           notInArray(investmentHoldings.securityId, securityIds),
         ),
       );
+  }
+
+  return count;
+}
+
+/**
+ * Pull investment transactions and record only what crosses the account
+ * boundary in a way that matters for returns.
+ *
+ * Everything is stored, including internal activity, so a classification can
+ * be revisited without re-fetching. Idempotent on Plaid's transaction id.
+ *
+ * The window starts two years back because that is as far as institutions
+ * generally go; nothing earlier can be requested into existence.
+ */
+async function syncItemCashFlows(plaidItemId: string, accessToken: string): Promise<number> {
+  const byProviderId = await accountIdMap(plaidItemId);
+  const today = new Date();
+  const end = today.toISOString().slice(0, 10);
+  const start = new Date(today.getTime() - 730 * 86_400_000).toISOString().slice(0, 10);
+
+  const fetched = await getInvestmentTransactions(accessToken, start, end);
+  let count = 0;
+
+  for (const txn of fetched) {
+    const accountId = byProviderId.get(txn.account_id);
+    if (!accountId) continue;
+
+    const currency = currencyOf(txn);
+    if (!currency) continue; // An amount with no unit is not usable.
+
+    const flowType = classifyInvestmentFlow(txn);
+    const amount = fromDecimal(toSlopeSign(txn.amount), currency).minor;
+
+    const values = {
+      accountId,
+      providerTransactionId: txn.investment_transaction_id,
+      date: txn.date,
+      amount,
+      currency,
+      flowType,
+      providerType: txn.type,
+      providerSubtype: txn.subtype,
+      description: txn.name ?? null,
+    };
+
+    await db
+      .insert(investmentCashFlows)
+      .values(values)
+      .onConflictDoUpdate({
+        target: investmentCashFlows.providerTransactionId,
+        set: values,
+      });
+    count += 1;
   }
 
   return count;
