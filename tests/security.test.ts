@@ -180,3 +180,27 @@ describe('importing a module must not read the environment', () => {
     }
   });
 });
+
+describe('moving the data does not move the credentials', () => {
+  /*
+   * A session row is a bearer credential: hold the matching token and you are
+   * signed in. The first deploy copied the whole database, so sessions minted
+   * on localhost arrived on the public host still valid, with a month left to
+   * run. Rows bound to one origin must not travel to another.
+   */
+  const script = read('scripts/deploy-data.mts');
+
+  for (const table of ['sessions', 'webauthn_challenges', 'push_subscriptions']) {
+    it(`leaves ${table} rows behind`, () => {
+      expect(script).toMatch(new RegExp(`EPHEMERAL[\\s\\S]{0,400}'${table}'`));
+    });
+  }
+
+  it('turns that list into pg_dump exclusions rather than only naming it', () => {
+    expect(script).toContain('--exclude-table-data=public.${t}');
+  });
+
+  it('still copies the passkeys, which are what make the new host claimable', () => {
+    expect(script).not.toMatch(/EPHEMERAL[\s\S]{0,400}'webauthn_credentials'/);
+  });
+});

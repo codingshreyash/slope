@@ -119,3 +119,18 @@ owner or split the data.
 Residual risk: anyone holding `SLOPE_CLAIM_SECRET` can register a passkey on a
 new domain. It is a deployment secret of the same standing as
 `SLOPE_ENCRYPTION_KEY` and is stored the same way.
+
+## Copying the database to a new host
+
+`pnpm deploy:data` moves financial history, not credentials. Sessions,
+WebAuthn challenges and push subscriptions are excluded — their rows are bound
+to the origin they were created on.
+
+Sessions matter most: a row is the credential, so copying them would leave the
+new deployment holding valid logins minted somewhere else, expiring a month
+later. The first copy of this deployment did exactly that, and the twelve
+localhost sessions it carried across were deleted by hand.
+
+Passkeys are deliberately kept. They are public keys, useless on a domain they
+were not made for, and retaining them is what lets the owner adopt the new host
+rather than being locked out.

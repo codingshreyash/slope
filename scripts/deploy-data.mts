@@ -41,6 +41,20 @@ if (source === target) {
 
 const sourceName = new URL(source).pathname.replace(/^\//, '');
 
+/*
+ * Tables whose rows are bound to the host they were made on and must not
+ * travel with the data.
+ *
+ * A session row IS the credential — anyone holding the matching token
+ * authenticates — so copying sessions hands the new deployment a set of live
+ * logins minted somewhere else. Challenges are single-use and already expired.
+ * Push subscriptions are tied to the origin's service worker and can only fail
+ * against a different one.
+ *
+ * The schema still copies; only the rows are left behind.
+ */
+const EPHEMERAL = ['sessions', 'webauthn_challenges', 'push_subscriptions'];
+
 async function main() {
   const remote = postgres(target as string, { max: 1, onnotice: () => {} });
 
@@ -60,7 +74,18 @@ async function main() {
     console.log('Dumping the local database…');
     const { stdout: dump } = await run(
       'docker',
-      ['exec', 'slope-db', 'pg_dump', '-U', 'slope', '-d', sourceName, '--no-owner', '--no-acl'],
+      [
+        'exec',
+        'slope-db',
+        'pg_dump',
+        '-U',
+        'slope',
+        '-d',
+        sourceName,
+        '--no-owner',
+        '--no-acl',
+        ...EPHEMERAL.map((t) => `--exclude-table-data=public.${t}`),
+      ],
       { maxBuffer: 512 * 1024 * 1024 },
     );
     console.log(`  ${(dump.length / 1024).toFixed(0)} kB`);
@@ -102,6 +127,16 @@ async function main() {
     for (const { tablename } of tables) {
       const [a] = await local.unsafe(`select count(*)::int as n from "${tablename}"`);
       const [b] = await remote.unsafe(`select count(*)::int as n from "${tablename}"`);
+
+      if (EPHEMERAL.includes(tablename)) {
+        const ok = b.n === 0;
+        if (!ok) mismatches += 1;
+        console.log(
+          `  ${ok ? 'skip' : 'FAIL'} ${tablename.padEnd(26)} ${a.n} → ${b.n} (not copied)`,
+        );
+        continue;
+      }
+
       if (a.n !== b.n) mismatches += 1;
       console.log(`  ${a.n === b.n ? 'ok  ' : 'FAIL'} ${tablename.padEnd(26)} ${a.n} → ${b.n}`);
     }
@@ -112,7 +147,8 @@ async function main() {
       process.exit(1);
     }
 
-    console.log(`\nCopied ${tables.length} tables.`);
+    console.log(`\nCopied ${tables.length - EPHEMERAL.length} tables.`);
+    console.log(`Left behind rows in: ${EPHEMERAL.join(', ')} — sign in on the new host.`);
     console.log(
       '\nGive the new host the SAME SLOPE_ENCRYPTION_KEY, or the Plaid tokens that came\n' +
         'across are unreadable and every institution must be linked again.\n',
