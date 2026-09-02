@@ -13,13 +13,22 @@ import { config } from 'dotenv';
 
 config({ path: '.env.local', quiet: true });
 
-const { sendPush, isPushConfigured } = await import('../src/lib/notifications/push.js');
+const { sendPush, pushUnavailableReason } = await import('../src/lib/notifications/push.js');
 const { db, sql } = await import('../src/db/index.js');
 const { pushSubscriptions } = await import('../src/db/schema.js');
 
 async function main() {
-  if (!isPushConfigured()) {
+  const reason = pushUnavailableReason();
+  if (reason === 'no-keys') {
     console.error('\nNo VAPID keys. Run `pnpm push:keys` and set both halves.\n');
+    process.exit(1);
+  }
+  if (reason === 'insecure-origin') {
+    console.error(
+      '\nSLOPE_ORIGIN is not https, so the VAPID subject would be rejected.\n' +
+        'Testing a deployed instance from here needs its origin:\n\n' +
+        '  DATABASE_URL=<url> SLOPE_ORIGIN=https://your-host pnpm push:test\n',
+    );
     process.exit(1);
   }
 

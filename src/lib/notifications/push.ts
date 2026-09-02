@@ -18,18 +18,41 @@ import { db } from '@/db';
 import { pushSubscriptions } from '@/db/schema';
 import { env } from '@/lib/env';
 
+/**
+ * Why push cannot be used here, or null when it can.
+ *
+ * Written as a reason rather than a boolean because both causes are things the
+ * operator has to act on, and "push is off" without saying why sends them
+ * looking in the wrong place.
+ */
+export function pushUnavailableReason(): string | null {
+  const { SLOPE_VAPID_PUBLIC_KEY, SLOPE_VAPID_PRIVATE_KEY, SLOPE_ORIGIN } = env();
+
+  if (!SLOPE_VAPID_PUBLIC_KEY || !SLOPE_VAPID_PRIVATE_KEY) return 'no-keys';
+
+  /*
+   * The VAPID subject must be https or mailto. SLOPE_ORIGIN is http on a local
+   * deployment, and web-push throws on it rather than declining — which turned
+   * a missing feature into a crash inside sendPush, taking the daily job down
+   * with it. Browsers restrict push to secure origins anyway, so there is
+   * nothing to lose by declining early and saying so.
+   */
+  if (!SLOPE_ORIGIN.startsWith('https://')) return 'insecure-origin';
+
+  return null;
+}
+
 export function isPushConfigured(): boolean {
-  const { SLOPE_VAPID_PUBLIC_KEY, SLOPE_VAPID_PRIVATE_KEY } = env();
-  return Boolean(SLOPE_VAPID_PUBLIC_KEY && SLOPE_VAPID_PRIVATE_KEY);
+  return pushUnavailableReason() === null;
 }
 
 function configure(): boolean {
   const { SLOPE_VAPID_PUBLIC_KEY, SLOPE_VAPID_PRIVATE_KEY, SLOPE_ORIGIN } = env();
-  if (!SLOPE_VAPID_PUBLIC_KEY || !SLOPE_VAPID_PRIVATE_KEY) return false;
+  if (pushUnavailableReason() !== null) return false;
 
   // The subject identifies this deployment to the push service. A URL is used
   // rather than an email so no personal address leaves the machine.
-  webpush.setVapidDetails(SLOPE_ORIGIN, SLOPE_VAPID_PUBLIC_KEY, SLOPE_VAPID_PRIVATE_KEY);
+  webpush.setVapidDetails(SLOPE_ORIGIN, SLOPE_VAPID_PUBLIC_KEY!, SLOPE_VAPID_PRIVATE_KEY!);
   return true;
 }
 

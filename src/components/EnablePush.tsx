@@ -10,7 +10,13 @@ import { useEffect, useState } from 'react';
  * so the button explains that rather than failing silently when tapped in
  * Safari.
  */
-export function EnablePush({ publicKey }: { publicKey: string | null }) {
+export function EnablePush({
+  publicKey,
+  unavailable,
+}: {
+  publicKey: string | null;
+  unavailable: 'no-keys' | 'insecure-origin' | null;
+}) {
   const [state, setState] = useState<'idle' | 'busy' | 'on' | 'unsupported' | 'denied'>('idle');
   const [message, setMessage] = useState<string | null>(null);
 
@@ -21,7 +27,7 @@ export function EnablePush({ publicKey }: { publicKey: string | null }) {
    * that shows "enable" to someone who already has it on.
    */
   useEffect(() => {
-    if (!publicKey) return;
+    if (!publicKey || unavailable) return;
     let cancelled = false;
 
     void (async () => {
@@ -58,9 +64,18 @@ export function EnablePush({ publicKey }: { publicKey: string | null }) {
     return () => {
       cancelled = true;
     };
-  }, [publicKey]);
+  }, [publicKey, unavailable]);
 
-  if (!publicKey) {
+  if (unavailable === 'insecure-origin') {
+    return (
+      <p className="text-label leading-relaxed text-text-muted">
+        Push needs a secure origin. This deployment is served over http, and browsers will not
+        deliver notifications to it.
+      </p>
+    );
+  }
+
+  if (unavailable === 'no-keys' || !publicKey) {
     return (
       <p className="text-label leading-relaxed text-text-muted">
         Push is not configured on this deployment. Run <code>pnpm push:keys</code> and add the

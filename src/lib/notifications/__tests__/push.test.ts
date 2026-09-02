@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isAllowedPushEndpoint } from '../push';
+import {
+  isAllowedPushEndpoint,
+  isPushConfigured,
+  pushUnavailableReason,
+  sendPush,
+} from '../push';
+import { resetEnvCache } from '@/lib/env';
 
 describe('push endpoints are an SSRF surface', () => {
   it('accepts the real push services', () => {
@@ -32,5 +38,75 @@ describe('push endpoints are an SSRF surface', () => {
     expect(isAllowedPushEndpoint('file:///etc/passwd')).toBe(false);
     expect(isAllowedPushEndpoint('not a url')).toBe(false);
     expect(isAllowedPushEndpoint('')).toBe(false);
+  });
+});
+
+describe('push declines rather than throwing when it cannot work', () => {
+  const KEYS = {
+    SLOPE_VAPID_PUBLIC_KEY: 'BKjmSpublic',
+    SLOPE_VAPID_PRIVATE_KEY: 'PmYagprivate',
+  };
+
+  function withEnv(vars: Record<string, string | undefined>, run: () => void) {
+    const saved: Record<string, string | undefined> = {};
+    for (const [k, v] of Object.entries(vars)) {
+      saved[k] = process.env[k];
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetEnvCache();
+    try {
+      run();
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      resetEnvCache();
+    }
+  }
+
+  it('reports missing keys', () => {
+    withEnv(
+      {
+        SLOPE_VAPID_PUBLIC_KEY: undefined,
+        SLOPE_VAPID_PRIVATE_KEY: undefined,
+        SLOPE_ORIGIN: 'https://slope.example.com',
+      },
+      () => {
+        expect(pushUnavailableReason()).toBe('no-keys');
+        expect(isPushConfigured()).toBe(false);
+      },
+    );
+  });
+
+  it('refuses an http origin, because web-push throws on that subject', () => {
+    // This crashed sendPush, and with it the daily job, rather than skipping.
+    withEnv({ ...KEYS, SLOPE_ORIGIN: 'http://localhost:3000' }, () => {
+      expect(pushUnavailableReason()).toBe('insecure-origin');
+      expect(isPushConfigured()).toBe(false);
+    });
+  });
+
+  it('is available on a real https deployment', () => {
+    withEnv({ ...KEYS, SLOPE_ORIGIN: 'https://slope.example.com' }, () => {
+      expect(pushUnavailableReason()).toBeNull();
+      expect(isPushConfigured()).toBe(true);
+    });
+  });
+
+  it('sends nothing instead of throwing when unavailable', async () => {
+    const saved = { ...process.env };
+    Object.assign(process.env, KEYS, { SLOPE_ORIGIN: 'http://localhost:3000' });
+    resetEnvCache();
+    try {
+      await expect(sendPush({ title: 'x', body: 'y', url: '/' })).resolves.toEqual({
+        sent: 0,
+        failed: 0,
+      });
+    } finally {
+      process.env = saved;
+      resetEnvCache();
+    }
   });
 });

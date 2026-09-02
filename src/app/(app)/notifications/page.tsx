@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ScreenHeading } from '@/components/Placeholder';
 import { EnablePush } from '@/components/EnablePush';
+import { pushUnavailableReason } from '@/lib/notifications/push';
 import { env } from '@/lib/env';
 import { getPreferences, listNotifications } from '@/lib/notifications/service';
 import { NOTIFICATION_TYPES, TYPE_LABELS } from '@/lib/notifications/evaluate';
@@ -79,7 +80,10 @@ export default async function NotificationsPage() {
         <p className="mb-3 mt-1.5 text-body leading-relaxed text-text-secondary">
           Without this, notifications only appear when you open Slope.
         </p>
-        <EnablePush publicKey={env().SLOPE_VAPID_PUBLIC_KEY ?? null} />
+        <EnablePush
+          publicKey={env().SLOPE_VAPID_PUBLIC_KEY ?? null}
+          unavailable={pushUnavailableReason() as 'no-keys' | 'insecure-origin' | null}
+        />
       </section>
 
       <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
