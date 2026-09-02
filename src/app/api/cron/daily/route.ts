@@ -1,0 +1,55 @@
+import { NextResponse } from 'next/server';
+import { safeEqual } from '@/lib/crypto';
+import { env } from '@/lib/env';
+import { syncAndClassify } from '@/lib/plaid/sync';
+import { pruneExpiredSessions } from '@/lib/auth/session';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+/**
+ * The daily job: sync, snapshot, classify, and prune dead sessions.
+ *
+ * This is what makes the net-worth chart exist. An investment balance cannot
+ * be back-computed, so its history is exactly the set of days Slope recorded
+ * it — one point per run. Miss a day and that day is a gap in the chart
+ * forever, because there is no honest way to fill it in later.
+ *
+ * Authenticated by a shared secret rather than a session: no human is present.
+ * Compared in constant time, and the endpoint says nothing useful to a caller
+ * who fails the check.
+ */
+export async function POST(request: Request) {
+  const secret = env().CRON_SECRET;
+  if (!secret) {
+    return NextResponse.json({ error: 'Not configured.' }, { status: 503 });
+  }
+
+  const provided = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+  if (!safeEqual(provided, secret)) {
+    return NextResponse.json({ error: 'Not authorized.' }, { status: 401 });
+  }
+
+  try {
+    const { results, classification, snapshots } = await syncAndClassify();
+    const prunedSessions = await pruneExpiredSessions();
+
+    // Counts only — never balances, merchants or account names (spec §18).
+    return NextResponse.json({
+      ok: true,
+      institutions: results.length,
+      failed: results.filter((r) => r.failed).length,
+      snapshots,
+      transactionsAdded: results.reduce((n, r) => n + r.transactionsAdded, 0),
+      uncategorized: classification.uncategorized,
+      transferPairs: classification.transferPairs,
+      prunedSessions,
+    });
+  } catch (error) {
+    console.error('[cron] daily job failed:', error instanceof Error ? error.name : 'unknown');
+    return NextResponse.json({ error: 'Job failed.' }, { status: 500 });
+  }
+}
+
+/** Vercel Cron issues GET; the behaviour is identical. */
+export const GET = POST;

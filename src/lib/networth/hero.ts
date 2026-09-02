@@ -1,0 +1,52 @@
+import 'server-only';
+import { format } from '@/lib/money';
+import type { HeroProps } from '@/components/NetWorthHero';
+import { getNetWorth, getNetWorthSeries } from './service';
+import { periodChange, RANGE_KEYS, type RangeKey } from './series';
+
+/**
+ * Everything the hero needs, in one place, so Home and the Net Worth detail
+ * page cannot drift apart on how the number is derived.
+ *
+ * bigint does not survive the server/client boundary, so amounts cross it as
+ * decimal strings and are parsed back on the other side. They are never
+ * converted to a Number on the way.
+ */
+export function parseRange(value: string | undefined): RangeKey {
+  return RANGE_KEYS.includes(value as RangeKey) ? (value as RangeKey) : 'YTD';
+}
+
+export async function buildHero(
+  range: RangeKey,
+  basePath: string,
+  linkToDetail: boolean,
+): Promise<{ hero: HeroProps } | { unavailable: { reason: string; accounts: string[] } }> {
+  const netWorth = await getNetWorth();
+  if (netWorth.status === 'unavailable') {
+    return { unavailable: { reason: netWorth.reason, accounts: netWorth.accounts } };
+  }
+
+  const series = await getNetWorthSeries(range);
+  const change = periodChange(series.points);
+
+  return {
+    hero: {
+      netWorth: format(netWorth.netWorth),
+      currency: netWorth.netWorth.currency,
+      points: series.points.map((p) => ({ date: p.date, value: p.value.toString() })),
+      range,
+      changeAbsolute: change ? change.absolute.toString() : null,
+      changeFraction: change?.fraction ?? null,
+      trackingSince: series.validFrom
+        ? new Date(`${series.validFrom}T00:00:00Z`).toLocaleDateString('en-US', {
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'UTC',
+          })
+        : null,
+      limitedBy: series.points.length >= 2 ? null : series.limitedBy,
+      basePath,
+      linkToDetail,
+    },
+  };
+}

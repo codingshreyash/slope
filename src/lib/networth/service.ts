@@ -12,8 +12,15 @@ import { db } from '@/db';
 import { accountSnapshots, accounts, transactions } from '@/db/schema';
 import { env } from '@/lib/env';
 import { todayInTimeZone, type FinancialDate } from '@/lib/dates';
-import { computeNetWorth, type NetWorth } from './compute';
-import { netWorthWindow, type NetWorthWindow } from './history';
+import { computeNetWorth, roleOf, type NetWorth } from './compute';
+import { canDeriveHistory, deriveBalanceHistory, netWorthWindow, type NetWorthWindow } from './history';
+import {
+  netWorthSeries,
+  rangeStart,
+  type AccountBalanceHistory,
+  type RangeKey,
+  type Series,
+} from './series';
 
 /**
  * Record today's balance for every account that reports one.
@@ -82,6 +89,105 @@ export async function getNetWorthWindow(): Promise<NetWorthWindow> {
     .groupBy(accounts.id, accounts.name, accounts.type);
 
   return netWorthWindow(rows);
+}
+
+/**
+ * Assemble every account's balance history, then reduce it to a net-worth
+ * series over the requested range.
+ *
+ * Two sources, applied in order of trustworthiness:
+ *
+ *   derived  — for depository and credit accounts, walked back from today's
+ *              balance through their transactions. Valid to the earliest
+ *              transaction Slope holds, and no further.
+ *   observed — recorded balances. Authoritative, so they overwrite a derived
+ *              value for the same day.
+ *
+ * Investment accounts get observed points only. Their value moves without any
+ * transaction, so back-computation would draw a flat line through real market
+ * movement and call it history.
+ */
+export async function getNetWorthSeries(
+  range: RangeKey,
+  /**
+   * Optional filter, so a single group can be charted on its own. Cash has
+   * months of derivable history while investments have days, and a Cash line
+   * is honest as long as it is labelled Cash — it is only net worth that has
+   * to wait for every account.
+   */
+  include?: (account: { type: string }) => boolean,
+): Promise<Series & { today: string }> {
+  const today = todayInTimeZone(env().SLOPE_TZ);
+
+  const accountRows = await db.select().from(accounts);
+  const snapshots = await db.select().from(accountSnapshots);
+  const txns = await db
+    .select({ accountId: transactions.accountId, date: transactions.date, amount: transactions.amount })
+    .from(transactions);
+
+  const txnsByAccount = new Map<string, { date: string; amount: bigint }[]>();
+  for (const t of txns) {
+    txnsByAccount.set(t.accountId, [...(txnsByAccount.get(t.accountId) ?? []), t]);
+  }
+
+  const snapshotsByAccount = new Map<string, { date: string; balance: bigint }[]>();
+  for (const s of snapshots) {
+    snapshotsByAccount.set(s.accountId, [
+      ...(snapshotsByAccount.get(s.accountId) ?? []),
+      { date: s.date, balance: s.balance },
+    ]);
+  }
+
+  const histories: AccountBalanceHistory[] = [];
+
+  for (const account of accountRows) {
+    const role = roleOf(account.type);
+    if (!role || account.currentBalance === null || !account.currency) continue;
+    if (include && !include(account)) continue;
+
+    const balances = new Map<string, bigint>();
+    const accountTxns = txnsByAccount.get(account.id) ?? [];
+
+    if (canDeriveHistory(account.type) && accountTxns.length > 0) {
+      const earliest = accountTxns.reduce((min, t) => (t.date < min ? t.date : min), today);
+      for (const point of deriveBalanceHistory({
+        currentBalance: account.currentBalance,
+        asOf: today,
+        from: earliest,
+        transactions: accountTxns,
+      })) {
+        balances.set(point.date, point.balance);
+      }
+    }
+
+    // Observed balances win: they were measured, not inferred.
+    for (const snapshot of snapshotsByAccount.get(account.id) ?? []) {
+      balances.set(snapshot.date, snapshot.balance);
+    }
+
+    if (balances.size === 0) continue;
+
+    histories.push({
+      accountId: account.id,
+      name: account.name,
+      role,
+      currency: account.currency,
+      balances,
+    });
+  }
+
+  const earliestKnown = histories.reduce<string>((min, h) => {
+    for (const date of h.balances.keys()) if (date < min) min = date;
+    return min;
+  }, today);
+
+  const from = rangeStart(range, today) ?? earliestKnown;
+  const series = netWorthSeries(histories, {
+    from: from < earliestKnown ? earliestKnown : from,
+    to: today,
+  });
+
+  return { ...series, today };
 }
 
 export { min };

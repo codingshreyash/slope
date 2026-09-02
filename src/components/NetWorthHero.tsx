@@ -1,0 +1,142 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { TrajectoryChart, type ChartPoint } from './TrajectoryChart';
+import { format } from '@/lib/money';
+import { RANGE_KEYS, type RangeKey } from '@/lib/networth/series';
+
+export interface HeroProps {
+  netWorth: string;
+  currency: string;
+  points: ChartPoint[];
+  range: RangeKey;
+  /** Absolute change in minor units, or null when there is nothing to compare. */
+  changeAbsolute: string | null;
+  changeFraction: number | null;
+  trackingSince: string | null;
+  limitedBy: string | null;
+  /** Where the range selector links. Home and the detail page differ. */
+  basePath: string;
+  /** Home wraps the number in a link to the detail page; the detail page does not. */
+  linkToDetail?: boolean;
+}
+
+/**
+ * The net-worth hero (spec §5).
+ *
+ * Scrubbing the chart replaces the headline number with the value at that
+ * point — the chart has no axes or labels, so this is how a past value is
+ * read.
+ *
+ * The change is shown only when the period actually contains two observations.
+ * With one, there is no change to report, and printing "0.00%" would be a
+ * statement about a yesterday Slope never saw.
+ */
+export function NetWorthHero(props: HeroProps) {
+  const [scrubbed, setScrubbed] = useState<ChartPoint | null>(null);
+
+  const displayed = scrubbed
+    ? format({ minor: BigInt(scrubbed.value), currency: props.currency })
+    : props.netWorth;
+
+  const changed = props.changeAbsolute !== null;
+  const rising = changed && BigInt(props.changeAbsolute as string) >= 0n;
+
+  const heading = (
+    <p data-money className="mt-2 text-hero font-semibold tracking-tight text-text">
+      {displayed}
+    </p>
+  );
+
+  return (
+    <section className="rounded-xl border border-border bg-card px-5 py-6">
+      <h2 className="text-label uppercase tracking-wider text-text-muted">Net worth</h2>
+
+      {props.linkToDetail && !scrubbed ? (
+        <Link href="/net-worth" className="block">
+          {heading}
+        </Link>
+      ) : (
+        heading
+      )}
+
+      {scrubbed ? (
+        <p className="mt-2 text-label text-text-muted">{formatDate(scrubbed.date)}</p>
+      ) : changed ? (
+        <p className="mt-2 text-label">
+          {/*
+            Direction is information here, so it is coloured — unlike the net
+            worth figure itself, which stays white (spec §20).
+          */}
+          <span className={rising ? 'text-positive' : 'text-negative'} data-money>
+            {rising ? '+' : '−'}
+            {format({
+              minor:
+                BigInt(props.changeAbsolute as string) < 0n
+                  ? -BigInt(props.changeAbsolute as string)
+                  : BigInt(props.changeAbsolute as string),
+              currency: props.currency,
+            })}
+            {props.changeFraction !== null &&
+              ` (${(Math.abs(props.changeFraction) * 100).toFixed(1)}%)`}
+          </span>{' '}
+          <span className="text-text-muted">{props.range === 'ALL' ? 'all time' : props.range}</span>
+        </p>
+      ) : (
+        <p className="mt-2 text-label text-text-muted">No change to show yet</p>
+      )}
+
+      <div className="mt-4">
+        {props.points.length >= 2 ? (
+          <TrajectoryChart
+            points={props.points}
+            currency={props.currency}
+            onScrub={setScrubbed}
+          />
+        ) : (
+          /*
+            Kept short: this state persists for weeks after connecting an
+            investment account, so it has to sit in a hero without shouting.
+            The full explanation lives on the Net Worth screen.
+          */
+          <p className="flex h-24 items-center rounded-lg border border-dashed border-border px-4 text-label leading-relaxed text-text-muted">
+            {props.limitedBy
+              ? `Not enough history yet — ${props.limitedBy} has only been tracked since today.`
+              : 'Not enough history to draw a line yet.'}
+          </p>
+        )}
+      </div>
+
+      <nav className="mt-4 flex gap-1" aria-label="Time range">
+        {RANGE_KEYS.map((key) => (
+          <Link
+            key={key}
+            href={`${props.basePath}?range=${key}`}
+            aria-current={key === props.range ? 'page' : undefined}
+            className={`flex-1 rounded-md px-2 py-1.5 text-center text-label font-medium transition-colors ${
+              key === props.range
+                ? 'bg-card-active text-text'
+                : 'text-text-muted active:text-text-secondary'
+            }`}
+          >
+            {key}
+          </Link>
+        ))}
+      </nav>
+
+      {props.trackingSince && (
+        <p className="mt-3 text-label text-text-muted">Tracking since {props.trackingSince}</p>
+      )}
+    </section>
+  );
+}
+
+function formatDate(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
