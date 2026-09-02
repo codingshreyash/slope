@@ -5,7 +5,15 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { categories, categorizationRules } from '@/db/schema';
 import { requireUnlocked } from '@/lib/auth/guard';
-import { applyClassification, setExcluded, setManualCategory } from '@/lib/categories/apply';
+import {
+  applyClassification,
+  clearSplits,
+  setExcluded,
+  setManualCategory,
+  setReimbursementSplit,
+} from '@/lib/categories/apply';
+import { fromDecimal } from '@/lib/money';
+import { SplitError } from '@/lib/categories/splits';
 
 /**
  * Server actions for categorizing.
@@ -62,6 +70,45 @@ export async function toggleExclusion(formData: FormData): Promise<void> {
 
   await setExcluded(transactionId, excluded);
   revalidatePath('/transactions');
+  revalidatePath('/');
+}
+
+/**
+ * Record that part of a transaction was someone else's share.
+ *
+ * The amount arrives as typed text, so it goes through the same exact decimal
+ * parser as every other money value — never `parseFloat`.
+ */
+export async function splitForReimbursement(formData: FormData): Promise<void> {
+  await requireUnlocked();
+
+  const transactionId = String(formData.get('transactionId') ?? '');
+  const ownShare = String(formData.get('ownShare') ?? '').trim();
+  const currency = String(formData.get('currency') ?? 'USD');
+  if (!transactionId || !ownShare) return;
+
+  try {
+    await setReimbursementSplit(transactionId, fromDecimal(ownShare, currency).minor);
+  } catch (error) {
+    // A bad share is user error, not a crash. The detail page re-renders with
+    // the transaction unchanged.
+    if (!(error instanceof SplitError) && !(error instanceof Error)) throw error;
+    return;
+  }
+
+  revalidatePath('/transactions');
+  revalidatePath('/cash-flow');
+  revalidatePath('/');
+}
+
+export async function removeSplit(formData: FormData): Promise<void> {
+  await requireUnlocked();
+  const transactionId = String(formData.get('transactionId') ?? '');
+  if (!transactionId) return;
+
+  await clearSplits(transactionId);
+  revalidatePath('/transactions');
+  revalidatePath('/cash-flow');
   revalidatePath('/');
 }
 

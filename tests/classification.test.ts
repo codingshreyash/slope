@@ -20,9 +20,12 @@ import {
 } from '@/db/schema';
 import {
   applyClassification,
+  clearSplits,
+  getSplits,
   seedCategories,
   setExcluded,
   setManualCategory,
+  setReimbursementSplit,
 } from '@/lib/categories/apply';
 import { sealAccessToken } from '@/lib/plaid/token';
 import { closeDatabase, resetDatabase } from './helpers/db';
@@ -312,5 +315,80 @@ describe('exclusions', () => {
 
     const [row] = await db.select().from(transactions).where(eq(transactions.id, id));
     expect(row.excludedFromSpending).toBe(false);
+  });
+});
+
+describe('reimbursement splitting against the database', () => {
+  it('splits an expense and reports only the owner’s share as spending', async () => {
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({
+      accountId: checking,
+      amount: -12000n,
+      description: 'DINNER FOR FOUR',
+      primary: 'FOOD_AND_DRINK',
+    });
+    await applyClassification();
+    expect(await slugOf(id)).toBe('dining');
+
+    await setReimbursementSplit(id, 4000n);
+
+    const parts = await getSplits(id);
+    expect(parts).toHaveLength(2);
+    expect(parts.reduce((sum, p) => sum + p.amount, 0n)).toBe(-12000n);
+    expect(parts.map((p) => p.categorySlug).sort()).toEqual(['dining', 'reimbursement']);
+  });
+
+  it('survives re-classification, so a resync cannot undo it', async () => {
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: -12000n });
+    await applyClassification();
+    await setReimbursementSplit(id, 4000n);
+
+    await applyClassification();
+
+    const parts = await getSplits(id);
+    expect(parts).toHaveLength(2);
+    expect(parts.reduce((sum, p) => sum + p.amount, 0n)).toBe(-12000n);
+  });
+
+  it('replaces an earlier split rather than adding to it', async () => {
+    // Two overlapping splits would not reconcile, and totals() would then
+    // refuse to count the transaction at all.
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: -12000n });
+    await applyClassification();
+
+    await setReimbursementSplit(id, 4000n);
+    await setReimbursementSplit(id, 6000n);
+
+    const parts = await getSplits(id);
+    expect(parts).toHaveLength(2);
+    expect(parts.reduce((sum, p) => sum + p.amount, 0n)).toBe(-12000n);
+    expect(parts.find((p) => p.categorySlug === 'reimbursement')?.amount).toBe(-6000n);
+  });
+
+  it('can be undone', async () => {
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: -12000n });
+    await applyClassification();
+    await setReimbursementSplit(id, 4000n);
+
+    await clearSplits(id);
+    expect(await getSplits(id)).toHaveLength(0);
+  });
+
+  it('does not leave the owner’s share in a bucket that counts as nothing', async () => {
+    // Splitting an uncategorized transaction would otherwise put the owner's
+    // own share into Uncategorized, where it counts as neither.
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: -12000n });
+    await applyClassification();
+    expect(await slugOf(id)).toBe('uncategorized');
+
+    await setReimbursementSplit(id, 4000n);
+
+    const parts = await getSplits(id);
+    expect(parts.map((p) => p.categorySlug).sort()).toEqual(['other_spending', 'reimbursement']);
+    expect(parts.find((p) => p.categorySlug === 'other_spending')?.categoryKind).toBe('spending');
   });
 });

@@ -5,6 +5,9 @@ import { db } from '@/db';
 import { accounts, categories, transactions } from '@/db/schema';
 import { Amount } from '@/components/Amount';
 import { CategoryPicker } from '@/components/CategoryPicker';
+import { ReimbursementSplit } from '@/components/ReimbursementSplit';
+import { getSplits } from '@/lib/categories/apply';
+import { format, toDecimalString } from '@/lib/money';
 import { toggleExclusion } from '../actions';
 
 export const dynamic = 'force-dynamic';
@@ -28,10 +31,10 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
 
   if (!row) notFound();
 
-  const allCategories = await db
-    .select()
-    .from(categories)
-    .orderBy(asc(categories.sortOrder));
+  const [allCategories, splits] = await Promise.all([
+    db.select().from(categories).orderBy(asc(categories.sortOrder)),
+    getSplits(id),
+  ]);
 
   const { txn, account, category } = row;
 
@@ -95,6 +98,25 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
         currentSlug={category?.slug ?? 'uncategorized'}
         categories={allCategories.map((c) => ({ slug: c.slug, name: c.name, kind: c.kind }))}
         suggestedRule={suggestedRule}
+      />
+
+      <ReimbursementSplit
+        transactionId={txn.id}
+        currency={txn.currency}
+        magnitude={toDecimalString({
+          minor: txn.amount < 0n ? -txn.amount : txn.amount,
+          currency: txn.currency,
+        })}
+        formatted={format({
+          minor: txn.amount < 0n ? -txn.amount : txn.amount,
+          currency: txn.currency,
+        })}
+        splits={splits.map((s) => ({
+          id: s.id,
+          amount: format({ minor: s.amount, currency: txn.currency }),
+          categoryName: s.categoryName,
+          categoryKind: s.categoryKind,
+        }))}
       />
 
       <form action={toggleExclusion} className="mt-4">

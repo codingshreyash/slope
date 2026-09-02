@@ -15,7 +15,12 @@
  * guessed into a bucket that silently changes a cash-flow total.
  */
 
-export type CategoryKind = 'spending' | 'income' | 'transfer' | 'uncategorized';
+export type CategoryKind =
+  | 'spending'
+  | 'income'
+  | 'transfer'
+  | 'reimbursement'
+  | 'uncategorized';
 
 export interface CategorySeed {
   slug: string;
@@ -38,11 +43,26 @@ export const SYSTEM_CATEGORIES: readonly CategorySeed[] = [
   { slug: 'other_spending', name: 'Other', kind: 'spending', sortOrder: 110 },
   { slug: 'income', name: 'Income', kind: 'income', sortOrder: 200 },
   { slug: 'transfer', name: 'Transfer', kind: 'transfer', sortOrder: 300 },
+  /*
+   * Money that is not the owner's to begin with, in either direction: the
+   * share of a bill someone else owes, and the payment settling it.
+   *
+   * A separate kind from `transfer`, which spec §6 defines as movement between
+   * the owner's OWN accounts. A friend paying their share is not that, and
+   * conflating them would make the Transfers filter meaningless.
+   *
+   * Counted as neither spending nor income. Both halves must be marked: if the
+   * expense is split down to the owner's share but the repayment still lands
+   * in income, income is overstated by exactly the amount reclaimed — the same
+   * double-count as counting both legs of a transfer.
+   */
+  { slug: 'reimbursement', name: 'Reimbursement', kind: 'reimbursement', sortOrder: 310 },
   { slug: 'uncategorized', name: 'Uncategorized', kind: 'uncategorized', sortOrder: 400 },
 ] as const;
 
 export const UNCATEGORIZED = 'uncategorized';
 export const TRANSFER = 'transfer';
+export const REIMBURSEMENT = 'reimbursement';
 
 const BY_SLUG = new Map(SYSTEM_CATEGORIES.map((c) => [c.slug, c]));
 

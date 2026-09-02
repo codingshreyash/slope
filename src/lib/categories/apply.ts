@@ -18,8 +18,9 @@
 import 'server-only';
 import { and, eq, inArray, isNotNull, ne, or } from 'drizzle-orm';
 import { db } from '@/db';
-import { categories, categorizationRules, transactions } from '@/db/schema';
+import { categories, categorizationRules, transactionSplits, transactions } from '@/db/schema';
 import { classify, type Rule } from './classify';
+import { reimbursementSplit } from './splits';
 import { seedCategories } from './seed';
 import { TRANSFER } from './taxonomy';
 import { matchTransfers } from '@/lib/transfers/match';
@@ -169,6 +170,79 @@ export async function setManualCategory(
     .update(transactions)
     .set({ categoryId, categorySource: 'manual', transferPairId: null })
     .where(eq(transactions.id, transactionId));
+}
+
+/**
+ * Record that part of a transaction was someone else's share.
+ *
+ * The owner's share keeps the transaction's own category; the remainder
+ * becomes Reimbursement. Both are written in one go, replacing any earlier
+ * split, so a transaction can never end up with parts from two different
+ * attempts — which would not reconcile, and `totals()` would then refuse to
+ * count the transaction at all.
+ */
+export async function setReimbursementSplit(
+  transactionId: string,
+  ownShare: bigint,
+): Promise<void> {
+  await seedCategories();
+  const slugToId = await categoryIdBySlug();
+  const idToSlug = new Map([...slugToId].map(([slug, id]) => [id, slug]));
+
+  const [txn] = await db
+    .select()
+    .from(transactions)
+    .where(eq(transactions.id, transactionId))
+    .limit(1);
+  if (!txn) throw new Error('No such transaction.');
+
+  const ownSlug =
+    (txn.categoryId ? idToSlug.get(txn.categoryId) : null) ?? 'other_spending';
+
+  const parts = reimbursementSplit({
+    amount: txn.amount,
+    ownShare,
+    // A reimbursement split of an uncategorized transaction would leave the
+    // owner's share in a bucket that counts as nothing, so it lands in Other.
+    ownCategorySlug: ownSlug === 'uncategorized' ? 'other_spending' : ownSlug,
+  });
+
+  await db.delete(transactionSplits).where(eq(transactionSplits.transactionId, transactionId));
+
+  for (const part of parts) {
+    const categoryId = slugToId.get(part.categorySlug);
+    if (!categoryId) throw new Error(`No such category: ${part.categorySlug}`);
+    await db.insert(transactionSplits).values({ transactionId, categoryId, amount: part.amount });
+  }
+
+  // Pin the owner's category so a resync or a rule cannot move it out from
+  // under the split.
+  const ownCategoryId = slugToId.get(parts[0].categorySlug);
+  if (ownCategoryId) {
+    await db
+      .update(transactions)
+      .set({ categoryId: ownCategoryId, categorySource: 'manual' })
+      .where(eq(transactions.id, transactionId));
+  }
+}
+
+export async function clearSplits(transactionId: string): Promise<void> {
+  await db.delete(transactionSplits).where(eq(transactionSplits.transactionId, transactionId));
+}
+
+/** The parts of a transaction, if it has been split. */
+export async function getSplits(transactionId: string) {
+  return db
+    .select({
+      id: transactionSplits.id,
+      amount: transactionSplits.amount,
+      categoryName: categories.name,
+      categorySlug: categories.slug,
+      categoryKind: categories.kind,
+    })
+    .from(transactionSplits)
+    .innerJoin(categories, eq(categories.id, transactionSplits.categoryId))
+    .where(eq(transactionSplits.transactionId, transactionId));
 }
 
 /** Hide from spending and income totals, but keep in history (spec §25). */

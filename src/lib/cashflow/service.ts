@@ -1,7 +1,7 @@
 import 'server-only';
 import { asc, eq } from 'drizzle-orm';
 import { db } from '@/db';
-import { categories, transactions } from '@/db/schema';
+import { categories, transactionSplits, transactions } from '@/db/schema';
 import { env } from '@/lib/env';
 import { todayInTimeZone, type FinancialDate } from '@/lib/dates';
 import type { CategoryKind } from '@/lib/categories/taxonomy';
@@ -69,6 +69,29 @@ export async function getCashFlow(): Promise<CashFlowView | null> {
   if (currencies.size > 1) return null; // Phase 4 does not convert currencies.
   const currency = [...currencies][0];
 
+  /*
+   * Splits replace a transaction's own category entirely, so they have to be
+   * loaded before anything is totalled. Omitting them would count the full
+   * amount of a split dinner as spending — the exact number the split exists
+   * to correct.
+   */
+  const splitRows = await db
+    .select({
+      transactionId: transactionSplits.transactionId,
+      amount: transactionSplits.amount,
+      kind: categories.kind,
+    })
+    .from(transactionSplits)
+    .innerJoin(categories, eq(categories.id, transactionSplits.categoryId));
+
+  const splitsByTransaction = new Map<string, { categoryKind: CategoryKind; amount: bigint }[]>();
+  for (const split of splitRows) {
+    splitsByTransaction.set(split.transactionId, [
+      ...(splitsByTransaction.get(split.transactionId) ?? []),
+      { categoryKind: split.kind as CategoryKind, amount: split.amount },
+    ]);
+  }
+
   const ledger: DatedTransaction[] = rows.map((r) => ({
     id: r.id,
     date: r.date,
@@ -76,6 +99,7 @@ export async function getCashFlow(): Promise<CashFlowView | null> {
     currency: r.currency,
     categoryKind: (r.kind ?? 'uncategorized') as CategoryKind,
     excludedFromSpending: r.excluded,
+    splits: splitsByTransaction.get(r.id),
   }));
 
   const history = monthlyTotals(ledger, currency);
@@ -102,9 +126,38 @@ export async function getCashFlow(): Promise<CashFlowView | null> {
 
   // Current-month spending by category. A refund inside a category reduces it.
   const byCategoryMap = new Map<string, { name: string; minor: bigint }>();
+  const splitDetail = await db
+    .select({
+      transactionId: transactionSplits.transactionId,
+      amount: transactionSplits.amount,
+      kind: categories.kind,
+      slug: categories.slug,
+      name: categories.name,
+    })
+    .from(transactionSplits)
+    .innerJoin(categories, eq(categories.id, transactionSplits.categoryId));
+  const detailByTransaction = new Map<string, typeof splitDetail>();
+  for (const d of splitDetail) {
+    detailByTransaction.set(d.transactionId, [...(detailByTransaction.get(d.transactionId) ?? []), d]);
+  }
+
   for (const row of rows) {
-    if (row.excluded || row.kind !== 'spending') continue;
+    if (row.excluded) continue;
     if (monthKeyOf(row.date) !== currentMonth) continue;
+
+    // A split transaction contributes through its parts, not its own category.
+    const parts = detailByTransaction.get(row.id);
+    if (parts) {
+      for (const part of parts) {
+        if (part.kind !== 'spending') continue;
+        const entry = byCategoryMap.get(part.slug) ?? { name: part.name, minor: 0n };
+        entry.minor -= part.amount;
+        byCategoryMap.set(part.slug, entry);
+      }
+      continue;
+    }
+
+    if (row.kind !== 'spending') continue;
     const key = row.slug ?? 'uncategorized';
     const entry = byCategoryMap.get(key) ?? { name: row.name ?? 'Uncategorized', minor: 0n };
     entry.minor -= row.amount;

@@ -10,6 +10,8 @@
  *
  *   transfers       — the owner's own money moving; counting either leg
  *                     invents income or spending that did not happen.
+ *   reimbursements  — money that was never the owner's: someone else's share
+ *                     of a bill, and the payment settling it.
  *   exclusions      — the owner said to leave it out. Still in history.
  *   uncategorized   — nobody knows what it was. Reported separately so it is
  *                     visible rather than quietly dropped.
@@ -45,6 +47,9 @@ export interface Totals {
   net: Money;
   excludedCount: number;
   transferCount: number;
+  /** Someone else's share of the owner's outgoings, reclaimed or awaiting it. */
+  reimbursementOut: Money;
+  reimbursementIn: Money;
   /** Amounts nobody has classified, kept visible instead of assumed to be zero. */
   uncategorizedIn: Money;
   uncategorizedOut: Money;
@@ -81,6 +86,8 @@ export function totals(
   let spending = zero(currency);
   let uncategorizedIn = zero(currency);
   let uncategorizedOut = zero(currency);
+  let reimbursementIn = zero(currency);
+  let reimbursementOut = zero(currency);
   let excludedCount = 0;
   let transferCount = 0;
 
@@ -116,6 +123,13 @@ export function totals(
         case 'transfer':
           transferCount += 1;
           break;
+        case 'reimbursement':
+          // Neither spending nor income, in either direction. Reported so the
+          // owner can see how much is owed to them or already settled.
+          if (part.amount > 0n) reimbursementIn = add(reimbursementIn, amount);
+          else if (part.amount < 0n)
+            reimbursementOut = add(reimbursementOut, { minor: -part.amount, currency });
+          break;
         case 'uncategorized':
           if (part.amount > 0n) uncategorizedIn = add(uncategorizedIn, amount);
           else if (part.amount < 0n)
@@ -131,6 +145,8 @@ export function totals(
     net: subtract(income, spending),
     excludedCount,
     transferCount,
+    reimbursementIn,
+    reimbursementOut,
     uncategorizedIn,
     uncategorizedOut,
   };

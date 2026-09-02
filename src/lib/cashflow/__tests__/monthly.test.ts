@@ -99,6 +99,8 @@ describe('typical spending refuses to guess (spec §8)', () => {
     net: usd(-spending),
     excludedCount: 0,
     transferCount: 0,
+    reimbursementIn: usd(0n),
+    reimbursementOut: usd(0n),
     uncategorizedIn: usd(0n),
     uncategorizedOut: usd(0n),
   });
