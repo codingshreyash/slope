@@ -234,9 +234,26 @@ export const transactions = pgTable('transactions', {
   /** The financial date, resolved in SLOPE_TZ. Never a timestamp. */
   date: date('date', { mode: 'string' }).notNull(),
   pending: boolean('pending').notNull().default(false),
-  /** Plaid's own category, retained as-is. Slope's own taxonomy is Phase 2. */
+  /** Plaid's own category, retained as-is alongside Slope's own. */
   providerCategoryPrimary: text('provider_category_primary'),
   providerCategoryDetailed: text('provider_category_detailed'),
+
+  /** Slope's category. Null only before the first classification pass. */
+  categoryId: uuid('category_id'),
+  /**
+   * Where the category came from: 'manual' | 'rule' | 'provider' | 'transfer'.
+   * Sync must never overwrite a 'manual' category — a resync silently undoing
+   * the user's own corrections would make the app untrustworthy in exactly the
+   * way it is trying to avoid.
+   */
+  categorySource: text('category_source'),
+  /**
+   * Hidden from spending and income totals but still visible in history
+   * (spec §25). Set by the user, or automatically for a matched transfer.
+   */
+  excludedFromSpending: boolean('excluded_from_spending').notNull().default(false),
+  /** The opposite leg of a matched transfer, if one was found. */
+  transferPairId: uuid('transfer_pair_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -292,3 +309,97 @@ export type Account = typeof accounts.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type Security = typeof securities.$inferSelect;
 export type InvestmentHolding = typeof investmentHoldings.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Phase 2 — Financial core.
+// ---------------------------------------------------------------------------
+
+/**
+ * Slope's own category taxonomy.
+ *
+ * `kind` is the load-bearing field, not `name`. It decides whether a
+ * transaction counts as spending, as income, as neither (a transfer), or as
+ * not yet known. Every cash-flow number is a sum filtered by kind, so getting
+ * this wrong is how phantom income appears.
+ *
+ * `uncategorized` is deliberately distinct from a category called "Other".
+ * Plaid returns OTHER for 49% of real transactions, meaning "we don't know" —
+ * folding that into a real bucket would present a guess as a fact.
+ */
+export const categories = pgTable('categories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  slug: text('slug').notNull(),
+  name: text('name').notNull(),
+  /** 'spending' | 'income' | 'transfer' | 'uncategorized' */
+  kind: text('kind').notNull(),
+  parentId: uuid('parent_id'),
+  /** System categories are seeded and cannot be deleted. */
+  isSystem: boolean('is_system').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+}, (t) => [uniqueIndex('categories_slug_key').on(t.slug)]);
+
+/**
+ * User rules, applied BEFORE provider categories (spec §10).
+ *
+ * Lower `priority` wins, so a specific rule can be placed ahead of a general
+ * one. Matching is case-insensitive substring on either the enriched merchant
+ * name or the raw description — the raw description matters because Plaid
+ * leaves `merchant_name` null on exactly the transactions it cannot categorize.
+ */
+export const categorizationRules = pgTable('categorization_rules', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** 'merchant_contains' | 'description_contains' | 'merchant_equals' */
+  matcherType: text('matcher_type').notNull(),
+  matcherValue: text('matcher_value').notNull(),
+  categoryId: uuid('category_id')
+    .notNull()
+    .references(() => categories.id, { onDelete: 'cascade' }),
+  priority: integer('priority').notNull().default(100),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('categorization_rules_priority_idx').on(t.priority)]);
+
+/**
+ * Splitting one transaction across categories.
+ *
+ * The invariant is absolute: splits for a transaction sum to that
+ * transaction's amount, to the cent (spec §25). `lib/money.ts#allocate`
+ * produces them; a test proves the reconciliation across many amounts and
+ * split counts.
+ */
+export const transactionSplits = pgTable('transaction_splits', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  transactionId: uuid('transaction_id').notNull(),
+  categoryId: uuid('category_id')
+    .notNull()
+    .references(() => categories.id, { onDelete: 'restrict' }),
+  amount: bigint('amount', { mode: 'bigint' }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('transaction_splits_transaction_idx').on(t.transactionId)]);
+
+/**
+ * A balance for one account on one date.
+ *
+ * Two sources, with very different trustworthiness (see tasks/todo.md §1.1):
+ *   'observed'  — recorded from a live balance. Authoritative.
+ *   'derived'   — back-computed from transactions. Valid for depository and
+ *                 credit accounts only; meaningless for investments, where
+ *                 value moves without a transaction.
+ */
+export const accountSnapshots = pgTable('account_snapshots', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  accountId: uuid('account_id').notNull(),
+  date: date('date', { mode: 'string' }).notNull(),
+  balance: bigint('balance', { mode: 'bigint' }).notNull(),
+  currency: text('currency').notNull(),
+  /** 'observed' | 'derived' */
+  source: text('source').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('account_snapshots_account_date_key').on(t.accountId, t.date),
+  index('account_snapshots_date_idx').on(t.date),
+]);
+
+export type Category = typeof categories.$inferSelect;
+export type CategorizationRule = typeof categorizationRules.$inferSelect;
+export type TransactionSplit = typeof transactionSplits.$inferSelect;
+export type AccountSnapshot = typeof accountSnapshots.$inferSelect;

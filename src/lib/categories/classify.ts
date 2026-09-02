@@ -1,0 +1,103 @@
+/**
+ * Classifying one transaction.
+ *
+ * Pure: given a transaction and the rule set, produce a category slug and the
+ * reason it was chosen. No database, no ordering surprises, fully testable.
+ *
+ * Precedence, highest first (spec §10):
+ *   1. manual   — the owner said so. Never overridden, including by a resync.
+ *   2. rule     — an owner-defined rule matched.
+ *   3. transfer — a matched pair of legs across two of the owner's accounts.
+ *   4. provider — Plaid's category, mapped through the taxonomy.
+ *   5. uncategorized.
+ */
+
+import { UNCATEGORIZED, mapProviderCategory } from './taxonomy';
+
+export type CategorySource = 'manual' | 'rule' | 'transfer' | 'provider';
+
+export interface ClassifiableTransaction {
+  merchantName: string | null;
+  originalDescription: string;
+  providerCategoryPrimary: string | null;
+  providerCategoryDetailed: string | null;
+}
+
+export interface Rule {
+  matcherType: string;
+  matcherValue: string;
+  categorySlug: string;
+  priority: number;
+}
+
+export interface Classification {
+  categorySlug: string;
+  source: CategorySource;
+  /** The rule that matched, when one did. Useful for showing the user why. */
+  ruleValue?: string;
+}
+
+function normalize(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+/**
+ * Does one rule match?
+ *
+ * `description_contains` exists because Plaid leaves `merchant_name` null on
+ * precisely the transactions it could not categorize — the raw
+ * `VISA DDA PUR AP 494300 NTH ST CAFE` strings. A rules engine that only saw
+ * merchant names would be unable to fix the half of the ledger that most needs
+ * fixing.
+ */
+export function ruleMatches(rule: Rule, txn: ClassifiableTransaction): boolean {
+  const needle = normalize(rule.matcherValue);
+  if (!needle) return false;
+
+  const merchant = txn.merchantName ? normalize(txn.merchantName) : '';
+  const description = normalize(txn.originalDescription);
+
+  switch (rule.matcherType) {
+    case 'merchant_equals':
+      return merchant === needle;
+    case 'merchant_contains':
+      return merchant.includes(needle);
+    case 'description_contains':
+      // Also matches the merchant, so a rule the owner wrote while looking at
+      // a merchant name still works on rows that have none.
+      return description.includes(needle) || merchant.includes(needle);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Classify a transaction.
+ *
+ * `manualSlug` short-circuits everything: if the owner has categorized this
+ * transaction, a resync must not quietly move it back.
+ */
+export function classify(
+  txn: ClassifiableTransaction,
+  rules: readonly Rule[],
+  manualSlug?: string | null,
+): Classification {
+  if (manualSlug) return { categorySlug: manualSlug, source: 'manual' };
+
+  // Lowest priority number wins; ties broken by the longer, more specific
+  // matcher so "nvidia cafe" beats "cafe" regardless of insertion order.
+  const ordered = [...rules].sort(
+    (a, b) => a.priority - b.priority || b.matcherValue.length - a.matcherValue.length,
+  );
+
+  for (const rule of ordered) {
+    if (ruleMatches(rule, txn)) {
+      return { categorySlug: rule.categorySlug, source: 'rule', ruleValue: rule.matcherValue };
+    }
+  }
+
+  const mapped = mapProviderCategory(txn.providerCategoryPrimary, txn.providerCategoryDetailed);
+  return mapped === UNCATEGORIZED
+    ? { categorySlug: UNCATEGORIZED, source: 'provider' }
+    : { categorySlug: mapped, source: 'provider' };
+}
