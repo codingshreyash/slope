@@ -29,6 +29,16 @@ const fake = vi.hoisted(() => ({
   pages: [] as TransactionsSyncPage[],
   holdings: [] as PlaidHolding[],
   securities: [] as PlaidSecurity[],
+  investmentTransactions: [] as {
+    investment_transaction_id: string;
+    account_id: string;
+    date: string;
+    name: string | null;
+    amount: number;
+    type: string;
+    subtype: string;
+    iso_currency_code: string | null;
+  }[],
   /** Cursors the code actually sent, in order. */
   cursorsSeen: [] as (string | null)[],
   balancesError: null as Error | null,
@@ -68,6 +78,7 @@ vi.mock('@/lib/plaid/client', async (importOriginal) => {
       if (fake.holdingsError) throw fake.holdingsError;
       return { holdings: fake.holdings, securities: fake.securities };
     },
+    getInvestmentTransactions: async () => fake.investmentTransactions,
   };
 });
 
@@ -156,6 +167,7 @@ beforeEach(async () => {
   fake.pages = [];
   fake.holdings = [];
   fake.securities = [];
+  fake.investmentTransactions = [];
   fake.cursorsSeen = [];
   fake.balancesError = null;
   fake.holdingsError = null;

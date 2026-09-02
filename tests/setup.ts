@@ -33,3 +33,16 @@ process.env.SLOPE_RP_ID ??= 'localhost';
 process.env.SLOPE_RP_NAME ??= 'Slope';
 // Fixed 32-byte key. Test-only; never used outside vitest.
 process.env.SLOPE_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString('base64');
+
+/*
+ * Strip Plaid credentials.
+ *
+ * .env.local holds PRODUCTION keys. A test that forgets to mock one Plaid
+ * function would otherwise make a real, billable call against the owner's real
+ * institutions — which is exactly what happened when
+ * `getInvestmentTransactions` was added and the mock was not updated. Without
+ * credentials the client throws PlaidNotConfiguredError immediately, so the
+ * gap surfaces as a loud failure instead of silent network traffic.
+ */
+delete process.env.PLAID_CLIENT_ID;
+delete process.env.PLAID_SECRET;
