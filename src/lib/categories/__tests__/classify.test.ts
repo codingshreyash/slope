@@ -181,3 +181,34 @@ describe('classification precedence', () => {
     }
   });
 });
+
+describe('statement padding does not defeat a rule', () => {
+  const rule = (value: string) => ({
+    matcherType: 'description_contains' as const,
+    matcherValue: value,
+    categorySlug: 'dining',
+    priority: 100,
+  });
+  const txn = (originalDescription: string) => ({
+    merchantName: null,
+    originalDescription,
+    providerCategoryPrimary: null,
+    providerCategoryDetailed: null,
+  });
+
+  it('matches across the column padding banks insert', () => {
+    // The real row: "VISA DDA PUR AP 449215 UBER   EATS  HELP UBER COM".
+    expect(ruleMatches(rule('UBER EATS'), txn('VISA DDA PUR AP 449215 UBER   EATS  HELP'))).toBe(
+      true,
+    );
+    expect(ruleMatches(rule('H M 0'), txn('VISA DDA PUR AP 1 H  M  0104PITTSBURGH'))).toBe(true);
+  });
+
+  it('still refuses a merchant that merely looks similar', () => {
+    expect(ruleMatches(rule('UBER EATS'), txn('UBER TRIP HELP'))).toBe(false);
+  });
+
+  it('tolerates padding in the rule as well as the row', () => {
+    expect(ruleMatches(rule('UBER   EATS'), txn('UBER EATS HELP'))).toBe(true);
+  });
+});

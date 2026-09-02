@@ -37,8 +37,16 @@ export interface Classification {
   ruleValue?: string;
 }
 
+/**
+ * Compare on collapsed whitespace.
+ *
+ * Statement lines are column-padded — "UBER   EATS  HELP", "H  M  0104" — so a
+ * rule written the way a person reads the merchant misses every row. Rules for
+ * these were being written with the padding baked in, which is unmaintainable
+ * and silently specific to one bank's column widths.
+ */
 function normalize(value: string): string {
-  return value.trim().toLowerCase();
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /**
