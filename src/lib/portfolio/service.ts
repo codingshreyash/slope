@@ -173,16 +173,35 @@ export async function getPortfolio(range: RangeKey): Promise<PortfolioView | nul
     value: BigInt(s.total),
   }));
 
+  /*
+   * Only flows inside the measured window count.
+   *
+   * The opening valuation already contains every contribution made before it —
+   * that is what a balance is. Counting those again as fresh money says the
+   * owner invested far more than they did, and the return collapses: with a
+   * $147,959.93 opening value and $37,432.40 of earlier contributions counted
+   * twice, this reported −99.92%.
+   *
+   * Snapshots are end-of-day, so a flow dated on the opening day is inside the
+   * opening figure too, and the window is exclusive at the start.
+   */
+  const openedOn = valuations[0]?.date ?? null;
+  const closedOn = valuations[valuations.length - 1]?.date ?? null;
+  const flowsInWindow =
+    openedOn && closedOn
+      ? externalFlows.filter((f) => f.date > openedOn && f.date <= closedOn)
+      : [];
+
   const timeWeighted = timeWeightedReturn(
     valuations,
-    externalFlows.map((f) => ({ date: f.date, amount: f.amount })),
+    flowsInWindow.map((f) => ({ date: f.date, amount: f.amount })),
   );
 
   const personal =
     valuations.length >= 2
       ? xirr([
           { date: valuations[0].date, amount: -valuations[0].value },
-          ...externalFlows.map((f) => ({ date: f.date, amount: -f.amount })),
+          ...flowsInWindow.map((f) => ({ date: f.date, amount: -f.amount })),
           { date: valuations[valuations.length - 1].date, amount: valuations[valuations.length - 1].value },
         ])
       : ({
@@ -198,7 +217,16 @@ export async function getPortfolio(range: RangeKey): Promise<PortfolioView | nul
         `reconstructed, because a market move leaves no transaction behind. Values are ` +
         `recorded daily from now on.`;
 
-  const benchmarkPricesInRange = await getBenchmarkPrices(SP500, from, today);
+  /*
+   * The benchmark must cover the same days the portfolio return does.
+   *
+   * Measured over the requested range instead, this put a year-to-date S&P
+   * figure beside a two-day personal one and invited the reader to compare
+   * them. Where there is no portfolio window there is nothing to compare
+   * against either.
+   */
+  const benchmarkPricesInRange =
+    openedOn && closedOn ? await getBenchmarkPrices(SP500, openedOn, closedOn) : [];
   const benchmarkReturn = priceReturn(benchmarkPricesInRange);
 
   const perAccount: PortfolioAccount[] = [...new Set(holdings.map((h) => h.accountId))].map((id) => {

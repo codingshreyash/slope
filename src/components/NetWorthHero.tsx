@@ -92,8 +92,14 @@ export function NetWorthHero(props: HeroProps) {
                   : BigInt(props.changeAbsolute as string),
               currency: props.currency,
             })}
+            {/*
+              The sign is repeated inside the bracket. One leading minus in
+              front of the amount reads as though it governs only the amount,
+              leaving "−$994.56 (0.6%)" to suggest the percentage went the
+              other way.
+            */}
             {props.changeFraction !== null &&
-              ` (${(Math.abs(props.changeFraction) * 100).toFixed(1)}%)`}
+              ` (${rising ? '+' : '−'}${(Math.abs(props.changeFraction) * 100).toFixed(1)}%)`}
           </span>{' '}
           <span className="text-text-muted">
             {props.coversRange

@@ -189,3 +189,53 @@ describe('timing matters, which is the whole point', () => {
     expect(late.rate).toBeGreaterThan(early.rate);
   });
 });
+
+describe('a contribution made before the opening value is not new money', () => {
+  /*
+   * The production failure. Three investment accounts worth $147,959.93 on
+   * Sep 1, $147,137.72 on Sep 2, and $37,432.40 of contributions made between
+   * January and August. Those contributions are already inside the Sep 1
+   * balance; feeding them to the solver as well claims the owner put in
+   * $185,392 and took out $147,137, and the annualised answer was -99.92%.
+   */
+  const OPEN = 14795993n;
+  const CLOSE = 14713772n;
+
+  it('reports a catastrophic loss when earlier contributions are double-counted', () => {
+    const wrong = xirr([
+      { date: '2026-01-02', amount: -750000n },
+      { date: '2026-02-26', amount: -532029n },
+      { date: '2026-04-21', amount: -1934996n },
+      { date: '2026-09-01', amount: -OPEN },
+      { date: '2026-09-02', amount: CLOSE },
+    ]);
+    expect(wrong.status).toBe('ok');
+    if (wrong.status !== 'ok') throw new Error('unreachable');
+    expect(wrong.rate).toBeLessThan(-0.9);
+  });
+
+  it('is close to the actual one-day move once the window is respected', () => {
+    const right = xirr([
+      { date: '2026-09-01', amount: -OPEN },
+      { date: '2026-09-02', amount: CLOSE },
+    ]);
+    expect(right.status).toBe('ok');
+    if (right.status !== 'ok') throw new Error('unreachable');
+    // A -0.56% day, annualised, is a large negative number — but a knowable
+    // one, not the -100% floor.
+    expect(right.rate).toBeGreaterThan(-0.95);
+    expect(right.rate).toBeLessThan(0);
+  });
+
+  it('counts a contribution that genuinely lands inside the window', () => {
+    // $10,000 in on day two of a flat month is not a gain.
+    const result = xirr([
+      { date: '2026-09-01', amount: -1000000n },
+      { date: '2026-09-02', amount: -1000000n },
+      { date: '2026-09-30', amount: 2000000n },
+    ]);
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('unreachable');
+    expect(Math.abs(result.rate)).toBeLessThan(0.02);
+  });
+});
