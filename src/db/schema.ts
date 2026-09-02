@@ -460,3 +460,54 @@ export const benchmarkPrices = pgTable('benchmark_prices', {
 
 export type InvestmentCashFlow = typeof investmentCashFlows.$inferSelect;
 export type BenchmarkPrice = typeof benchmarkPrices.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Phase 6 — Subscriptions.
+// ---------------------------------------------------------------------------
+
+/**
+ * A detected recurring commitment.
+ *
+ * Derived, not authored: every row is rebuilt from the transactions each time
+ * detection runs, so a subscription that stops recurring stops existing rather
+ * than lingering as a charge the owner no longer has.
+ *
+ * `status` distinguishes one that is still arriving from one that has not been
+ * seen for noticeably longer than its own cadence.
+ */
+export const subscriptions = pgTable('subscriptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchant: text('merchant').notNull(),
+  /** Lower-cased key the charges were grouped by. */
+  normalizedMerchant: text('normalized_merchant').notNull(),
+  /** 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual' */
+  cadence: text('cadence').notNull(),
+  expectedAmount: bigint('expected_amount', { mode: 'bigint' }).notNull(),
+  currency: text('currency').notNull(),
+  intervalDays: integer('interval_days').notNull(),
+  nextExpectedDate: date('next_expected_date', { mode: 'string' }),
+  firstCharge: date('first_charge', { mode: 'string' }).notNull(),
+  lastCharge: date('last_charge', { mode: 'string' }).notNull(),
+  /** 'active' | 'lapsed' */
+  status: text('status').notNull().default('active'),
+  /** Set when a settled price change was detected. */
+  previousAmount: bigint('previous_amount', { mode: 'bigint' }),
+  priceChangedAt: date('price_changed_at', { mode: 'string' }),
+  categoryId: uuid('category_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('subscriptions_normalized_merchant_key').on(t.normalizedMerchant)]);
+
+/** Which transactions make up a subscription, so the claim can be checked. */
+export const subscriptionCharges = pgTable('subscription_charges', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  subscriptionId: uuid('subscription_id')
+    .notNull()
+    .references(() => subscriptions.id, { onDelete: 'cascade' }),
+  transactionId: uuid('transaction_id')
+    .notNull()
+    .references(() => transactions.id, { onDelete: 'cascade' }),
+}, (t) => [
+  uniqueIndex('subscription_charges_unique').on(t.subscriptionId, t.transactionId),
+]);
+
+export type Subscription = typeof subscriptions.$inferSelect;

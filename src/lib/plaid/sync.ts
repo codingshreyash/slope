@@ -42,6 +42,7 @@ import {
 import { openAccessToken, sealAccessToken } from './token';
 import { applyClassification, type ClassificationSummary } from '@/lib/categories/apply';
 import { recordObservedSnapshots } from '@/lib/networth/service';
+import { detectSubscriptions, type DetectionSummary } from '@/lib/subscriptions/service';
 
 export { openAccessToken, sealAccessToken };
 
@@ -123,11 +124,18 @@ export async function linkItem(publicToken: string): Promise<{ plaidItemId: stri
  */
 export async function syncAndClassify(
   plaidItemId?: string,
-): Promise<{ results: SyncResult[]; classification: ClassificationSummary; snapshots: number }> {
+): Promise<{
+  results: SyncResult[];
+  classification: ClassificationSummary;
+  snapshots: number;
+  subscriptions: DetectionSummary;
+}> {
   const results = plaidItemId ? [await syncItemById(plaidItemId)] : await syncAllItems();
   const snapshots = await recordObservedSnapshots();
   const classification = await applyClassification();
-  return { results, classification, snapshots };
+  // After classification, so category-based eligibility uses fresh categories.
+  const subs = await detectSubscriptions();
+  return { results, classification, snapshots, subscriptions: subs };
 }
 
 /**

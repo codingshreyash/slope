@@ -29,6 +29,13 @@
       "when": 1788317910360,
       "tag": "0003_bizarre_bloodstrike",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1788353674787,
+      "tag": "0004_broad_warhawk",
+      "breakpoints": true
     }
   ]
 }

@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { results, classification, snapshots } = await syncAndClassify();
+    const { results, classification, snapshots, subscriptions } = await syncAndClassify();
     const prunedSessions = await pruneExpiredSessions();
     // Non-fatal: stored levels still answer every question about a past
     // period, so a benchmark outage costs freshness and nothing else.
@@ -50,6 +50,8 @@ export async function POST(request: Request) {
       prunedSessions,
       benchmarkPrices: benchmark.stored,
       benchmarkOk: benchmark.ok,
+      subscriptions: subscriptions.detected,
+      subscriptionsConsidered: subscriptions.considered,
     });
   } catch (error) {
     console.error('[cron] daily job failed:', error instanceof Error ? error.name : 'unknown');

@@ -5,7 +5,7 @@ import { ScreenHeading } from '@/components/Placeholder';
 const SECTIONS = [
   { href: '/accounts', label: 'Accounts', hint: 'Linked institutions and balances', ready: true },
   { href: '/transactions', label: 'Transactions', hint: 'Recent activity', ready: true },
-  { href: '/subscriptions', label: 'Subscriptions', hint: 'Recurring services and price changes', ready: false },
+  { href: '/subscriptions', label: 'Subscriptions', hint: 'Recurring services and price changes', ready: true },
   { href: '/settings/rules', label: 'Rules', hint: 'Automatic categorization', ready: true },
   { href: '/settings', label: 'Settings', hint: 'Notifications, passkeys', ready: false },
 ] as const;
@@ -46,7 +46,7 @@ export default function MorePage() {
         ))}
       </ul>
       <p className="mt-4 px-1 text-label text-text-muted">
-        Subscriptions and Settings open in later phases.
+        Settings opens in a later phase.
       </p>
     </>
   );
