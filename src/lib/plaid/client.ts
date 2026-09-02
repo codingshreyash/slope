@@ -322,7 +322,30 @@ export async function getInstitution(institutionId: string): Promise<{ name: str
   return { name: result.institution.name };
 }
 
-/** Fresh balances, straight from the institution. */
+/**
+ * Balances as Plaid last saw them. Returns immediately.
+ *
+ * Plaid refreshes these on its own schedule, so they are usually hours old at
+ * worst — fine for a scheduled job, and the difference between a daily sync
+ * that completes and one that times out.
+ */
+export async function getAccounts(accessToken: string): Promise<PlaidAccount[]> {
+  const result = await call(
+    '/accounts/get',
+    { access_token: accessToken },
+    z.object({ accounts: z.array(account) }),
+  );
+  return result.accounts;
+}
+
+/**
+ * Balances fetched live from the institution.
+ *
+ * Makes the bank actually answer, which is slow and wildly variable — measured
+ * at 3.8s for one institution and 34s for another on the same run. Worth it
+ * when someone taps Sync and is waiting for a current number; ruinous inside a
+ * scheduled function with a hard time limit.
+ */
 export async function getBalances(accessToken: string): Promise<PlaidAccount[]> {
   const result = await call(
     '/accounts/balance/get',

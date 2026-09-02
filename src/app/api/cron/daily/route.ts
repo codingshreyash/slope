@@ -33,7 +33,17 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { results, classification, snapshots, subscriptions } = await syncAndClassify();
+    /*
+     * Cached balances, not live ones. Making four banks answer the phone
+     * measured at 55 of 60 seconds — one institution alone took 34 — which is
+     * more than a scheduled function is allowed. Plaid's cached figures are
+     * hours old at worst, and a snapshot that exists beats a perfect one that
+     * timed out: a missed day is a permanent gap in the net-worth chart.
+     */
+    const { results, classification, snapshots, subscriptions } = await syncAndClassify(
+      undefined,
+      { live: false },
+    );
     const prunedSessions = await pruneExpiredSessions();
     // Non-fatal: stored levels still answer every question about a past
     // period, so a benchmark outage costs freshness and nothing else.

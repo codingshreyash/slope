@@ -8,7 +8,7 @@
  */
 
 import 'server-only';
-import { and, eq, inArray, notInArray, sql as raw } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray, sql as raw } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   accounts,
@@ -23,6 +23,7 @@ import {
 import {
   PlaidError,
   exchangePublicToken,
+  getAccounts,
   getBalances,
   getHoldings,
   getInstitution,
@@ -124,13 +125,16 @@ export async function linkItem(publicToken: string): Promise<{ plaidItemId: stri
  */
 export async function syncAndClassify(
   plaidItemId?: string,
+  { live = true }: { live?: boolean } = {},
 ): Promise<{
   results: SyncResult[];
   classification: ClassificationSummary;
   snapshots: number;
   subscriptions: DetectionSummary;
 }> {
-  const results = plaidItemId ? [await syncItemById(plaidItemId)] : await syncAllItems();
+  const results = plaidItemId
+    ? [await syncItemById(plaidItemId, { live })]
+    : await syncAllItems({ live });
   const snapshots = await recordObservedSnapshots();
   const classification = await applyClassification();
   // After classification, so category-based eligibility uses fresh categories.
@@ -146,13 +150,13 @@ export async function syncAndClassify(
  * a generic "something went wrong" and no way to tell which. Each Item now
  * reports its own outcome.
  */
-export async function syncAllItems(): Promise<SyncResult[]> {
+export async function syncAllItems({ live = true } = {}): Promise<SyncResult[]> {
   const items = await db.select().from(plaidItems);
   const results: SyncResult[] = [];
 
   for (const item of items) {
     try {
-      results.push(await syncItem(item));
+      results.push(await syncItem(item, { live }));
     } catch (error) {
       const [institution] = await db
         .select()
@@ -197,10 +201,13 @@ function describeFailure(error: unknown): string {
   return error instanceof Error ? `Unexpected ${error.name}.` : 'Unexpected failure.';
 }
 
-export async function syncItemById(plaidItemId: string): Promise<SyncResult> {
+export async function syncItemById(
+  plaidItemId: string,
+  { live = true } = {},
+): Promise<SyncResult> {
   const [item] = await db.select().from(plaidItems).where(eq(plaidItems.id, plaidItemId)).limit(1);
   if (!item) throw new Error('No such connection.');
-  return syncItem(item);
+  return syncItem(item, { live });
 }
 
 /**
@@ -211,7 +218,10 @@ export async function syncItemById(plaidItemId: string): Promise<SyncResult> {
  * an error — most banks have no investments, and most brokerages have no
  * ordinary transactions.
  */
-export async function syncItem(item: PlaidItem): Promise<SyncResult> {
+export async function syncItem(
+  item: PlaidItem,
+  { live = true }: { live?: boolean } = {},
+): Promise<SyncResult> {
   const [institution] = await db
     .select()
     .from(institutions)
@@ -234,7 +244,7 @@ export async function syncItem(item: PlaidItem): Promise<SyncResult> {
   const accessToken = openAccessToken(item.accessToken);
 
   try {
-    result.accountsSynced = await syncAccounts(item.id, accessToken);
+    result.accountsSynced = await syncAccounts(item.id, accessToken, live);
   } catch (error) {
     await recordItemError(item.id, error);
     throw error;
@@ -305,8 +315,13 @@ export async function syncItem(item: PlaidItem): Promise<SyncResult> {
   return result;
 }
 
-async function syncAccounts(plaidItemId: string, accessToken: string): Promise<number> {
-  const fetched = await getBalances(accessToken);
+async function syncAccounts(
+  plaidItemId: string,
+  accessToken: string,
+  live: boolean,
+): Promise<number> {
+  // Live only when a person is waiting. See getBalances.
+  const fetched = live ? await getBalances(accessToken) : await getAccounts(accessToken);
   const now = new Date();
 
   for (const account of fetched) {
@@ -536,14 +551,32 @@ async function syncItemHoldings(plaidItemId: string, accessToken: string): Promi
  * Everything is stored, including internal activity, so a classification can
  * be revisited without re-fetching. Idempotent on Plaid's transaction id.
  *
- * The window starts two years back because that is as far as institutions
- * generally go; nothing earlier can be requested into existence.
+ * The first run reaches two years back, which is as far as institutions
+ * generally go. Later runs only ask for what has happened since the newest
+ * flow already stored, with a fortnight of overlap for anything that settled
+ * late — re-downloading two years of history nightly is work nobody needs.
  */
 async function syncItemCashFlows(plaidItemId: string, accessToken: string): Promise<number> {
   const byProviderId = await accountIdMap(plaidItemId);
+  const accountIds = [...byProviderId.values()];
   const today = new Date();
   const end = today.toISOString().slice(0, 10);
-  const start = new Date(today.getTime() - 730 * 86_400_000).toISOString().slice(0, 10);
+
+  const newest =
+    accountIds.length === 0
+      ? []
+      : await db
+          .select({ date: investmentCashFlows.date })
+          .from(investmentCashFlows)
+          .where(inArray(investmentCashFlows.accountId, accountIds))
+          .orderBy(desc(investmentCashFlows.date))
+          .limit(1);
+
+  const start = newest[0]
+    ? new Date(Date.parse(`${newest[0].date}T00:00:00Z`) - 14 * 86_400_000)
+        .toISOString()
+        .slice(0, 10)
+    : new Date(today.getTime() - 730 * 86_400_000).toISOString().slice(0, 10);
 
   const fetched = await getInvestmentTransactions(accessToken, start, end);
   let count = 0;
