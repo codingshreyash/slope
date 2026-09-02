@@ -73,7 +73,19 @@ export default async function AccountsPage() {
                     </p>
                   </div>
                   {item.status === 'active' ? (
-                    <SyncButton plaidItemId={item.id} />
+                    <div className="flex shrink-0 flex-col items-end gap-2">
+                      <SyncButton plaidItemId={item.id} />
+                      {/*
+                        Accounts skipped at link time can be added later without
+                        making a second connection to the same institution.
+                      */}
+                      <ConnectButton
+                        plaidItemId={item.id}
+                        accountSelection
+                        label="Add accounts"
+                        variant="secondary"
+                      />
+                    </div>
                   ) : (
                     <ConnectButton plaidItemId={item.id} label="Reconnect" variant="secondary" />
                   )}

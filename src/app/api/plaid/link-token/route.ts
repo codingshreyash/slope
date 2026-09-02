@@ -20,7 +20,10 @@ export async function POST(request: Request) {
   if ('response' in guard) return guard.response;
 
   try {
-    const body = (await request.json().catch(() => ({}))) as { plaidItemId?: unknown };
+    const body = (await request.json().catch(() => ({}))) as {
+      plaidItemId?: unknown;
+      accountSelection?: unknown;
+    };
 
     let accessToken: string | undefined;
     if (typeof body.plaidItemId === 'string') {
@@ -36,6 +39,7 @@ export async function POST(request: Request) {
     const linkToken = await createLinkToken({
       userId: guard.user.id,
       accessToken,
+      accountSelection: body.accountSelection === true,
       redirectUri: env().PLAID_REDIRECT_URI,
     });
     // The Link token is a short-lived, single-purpose credential meant for the

@@ -224,6 +224,12 @@ export async function createLinkToken(opts: {
   userId: string;
   /** Set to re-authenticate an existing Item (Link update mode). */
   accessToken?: string;
+  /**
+   * Update mode with account selection: lets the owner share accounts they
+   * skipped when first linking, without creating a second connection to the
+   * same institution.
+   */
+  accountSelection?: boolean;
   redirectUri?: string;
 }): Promise<string> {
   const result = await call(
@@ -235,7 +241,12 @@ export async function createLinkToken(opts: {
       country_codes: ['US'],
       // In update mode Plaid rejects `products`; the Item keeps the ones it has.
       ...(opts.accessToken
-        ? { access_token: opts.accessToken }
+        ? {
+            access_token: opts.accessToken,
+            ...(opts.accountSelection
+              ? { update: { account_selection_enabled: true } }
+              : {}),
+          }
         : { products: PLAID_PRODUCTS }),
       ...(opts.redirectUri ? { redirect_uri: opts.redirectUri } : {}),
     },

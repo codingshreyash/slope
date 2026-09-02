@@ -21,10 +21,13 @@ async function postJson<T>(path: string, body?: unknown): Promise<T> {
  */
 export function ConnectButton({
   plaidItemId,
+  accountSelection = false,
   label = 'Connect account',
   variant = 'primary',
 }: {
   plaidItemId?: string;
+  /** Update mode with account selection — adds accounts to an existing link. */
+  accountSelection?: boolean;
   label?: string;
   variant?: 'primary' | 'secondary';
 }) {
@@ -38,6 +41,7 @@ export function ConnectButton({
     try {
       const { linkToken } = await postJson<{ linkToken: string }>('/api/plaid/link-token', {
         plaidItemId,
+        accountSelection,
       });
 
       const publicToken = await openPlaidLink(linkToken);

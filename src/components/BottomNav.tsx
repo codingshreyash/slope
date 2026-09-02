@@ -62,10 +62,15 @@ function base(active: boolean) {
   };
 }
 
+/**
+ * Home is the Slope mark itself — the same monotonic rising line as the app
+ * icon, drawn at nav weight. A house icon would say "home screen"; the mark
+ * says "Slope", which is what the tab actually is.
+ */
 function HomeIcon({ active }: IconProps) {
   return (
-    <svg {...base(active)}>
-      <path d="M3 8.2 10 3l7 5.2V16a1 1 0 0 1-1 1h-3.6v-4.4H7.6V17H4a1 1 0 0 1-1-1Z" />
+    <svg {...base(active)} strokeWidth={active ? 2.2 : 1.9}>
+      <path d="M3.4 15.4C7.3 15.1 10.4 12.6 15 5.2" />
     </svg>
   );
 }
