@@ -1,0 +1,251 @@
+import 'server-only';
+import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { db } from '@/db';
+import { accountSnapshots, accounts, institutions, investmentCashFlows, investmentHoldings, plaidItems, securities } from '@/db/schema';
+import { env } from '@/lib/env';
+import { todayInTimeZone, type FinancialDate } from '@/lib/dates';
+import { sum, zero, type Money } from '@/lib/money';
+import { rangeStart, type RangeKey } from '@/lib/networth/series';
+import { getBenchmarkPrices, SP500 } from './benchmark';
+import { priceReturn, timeWeightedReturn, type TwrResult, type Valuation } from './twr';
+import { investmentReturn, xirr, type XirrResult } from './xirr';
+
+/** Plaid security types, grouped into buckets the data can actually support. */
+const ALLOCATION_BUCKETS: Readonly<Record<string, string>> = {
+  equity: 'Equities',
+  etf: 'ETFs',
+  'mutual fund': 'Mutual funds',
+  'fixed income': 'Fixed income',
+  cash: 'Cash',
+  cryptocurrency: 'Crypto',
+  derivative: 'Derivatives',
+};
+
+export function allocationBucket(securityType: string | null): string {
+  if (!securityType) return 'Other';
+  return ALLOCATION_BUCKETS[securityType.toLowerCase()] ?? 'Other';
+}
+
+export interface HoldingRow {
+  id: string;
+  accountId: string;
+  accountName: string;
+  institutionName: string;
+  ticker: string | null;
+  name: string | null;
+  type: string | null;
+  quantity: string;
+  value: Money | null;
+}
+
+export interface PortfolioAccount {
+  id: string;
+  name: string;
+  institutionName: string;
+  value: Money | null;
+  contributions: Money;
+  withdrawals: Money;
+  /** Earliest cash flow Slope holds — the limit of what can be said. */
+  flowsSince: FinancialDate | null;
+}
+
+export interface PortfolioView {
+  currency: string;
+  today: FinancialDate;
+  range: RangeKey;
+  totalValue: Money;
+  accounts: PortfolioAccount[];
+  holdings: HoldingRow[];
+  allocation: { bucket: string; value: Money; fraction: number }[];
+  contributions: Money;
+  withdrawals: Money;
+  /** Money-weighted return, when a starting value is known. */
+  personal: XirrResult;
+  /** Time-weighted return, for comparison against the index. */
+  timeWeighted: TwrResult;
+  benchmark: { label: string; rate: number } | { label: string; unavailable: string };
+  /** Why a return cannot be shown, when it cannot. */
+  returnBlocked: string | null;
+}
+
+export async function getPortfolio(range: RangeKey): Promise<PortfolioView | null> {
+  const today = todayInTimeZone(env().SLOPE_TZ);
+  const from = rangeStart(range, today) ?? '1970-01-01';
+
+  const holdingRows = await db
+    .select({
+      holding: investmentHoldings,
+      security: securities,
+      account: accounts,
+      institution: institutions,
+    })
+    .from(investmentHoldings)
+    .innerJoin(securities, eq(securities.id, investmentHoldings.securityId))
+    .innerJoin(accounts, eq(accounts.id, investmentHoldings.accountId))
+    .innerJoin(plaidItems, eq(plaidItems.id, accounts.plaidItemId))
+    .innerJoin(institutions, eq(institutions.id, plaidItems.institutionId))
+    .orderBy(asc(accounts.name));
+
+  if (holdingRows.length === 0) return null;
+
+  const currency =
+    holdingRows.find((r) => r.holding.currency)?.holding.currency ?? 'USD';
+
+  const holdings: HoldingRow[] = holdingRows.map((r) => ({
+    id: r.holding.id,
+    accountId: r.account.id,
+    accountName: r.account.name,
+    institutionName: r.institution.name,
+    ticker: r.security.ticker,
+    name: r.security.name,
+    type: r.security.type,
+    quantity: r.holding.quantity,
+    value:
+      r.holding.institutionValue !== null && r.holding.currency
+        ? { minor: r.holding.institutionValue, currency: r.holding.currency }
+        : null,
+  }));
+
+  const values = holdings.map((h) => h.value).filter((v): v is Money => v !== null);
+  const totalValue = values.length > 0 ? sum(values, currency) : zero(currency);
+
+  // Allocation from the security type. Plaid does not say whether an equity is
+  // domestic or international, so Slope does not claim to know either.
+  const buckets = new Map<string, bigint>();
+  for (const holding of holdings) {
+    if (!holding.value) continue;
+    const bucket = allocationBucket(holding.type);
+    buckets.set(bucket, (buckets.get(bucket) ?? 0n) + holding.value.minor);
+  }
+  const allocation = [...buckets.entries()]
+    .map(([bucket, minor]) => ({
+      bucket,
+      value: { minor, currency } as Money,
+      fraction: totalValue.minor === 0n ? 0 : Number(minor) / Number(totalValue.minor),
+    }))
+    .sort((a, b) => (b.value.minor > a.value.minor ? 1 : -1));
+
+  const investmentAccountIds = [...new Set(holdings.map((h) => h.accountId))];
+
+  const flows = await db
+    .select()
+    .from(investmentCashFlows)
+    .where(
+      and(
+        inArray(investmentCashFlows.accountId, investmentAccountIds),
+        gte(investmentCashFlows.date, from),
+        lte(investmentCashFlows.date, today),
+      ),
+    )
+    .orderBy(asc(investmentCashFlows.date));
+
+  const externalFlows = flows.filter((f) => f.flowType !== 'internal');
+  const contributions = externalFlows
+    .filter((f) => f.flowType === 'contribution')
+    .reduce((acc, f) => acc + f.amount, 0n);
+  const withdrawals = externalFlows
+    .filter((f) => f.flowType === 'withdrawal')
+    .reduce((acc, f) => acc + f.amount, 0n);
+
+  // Portfolio valuations come from snapshots. Without one at the start of the
+  // period there is no opening value, and therefore no honest return.
+  const snapshots = await db
+    .select({
+      date: accountSnapshots.date,
+      total: sql<string>`sum(${accountSnapshots.balance})`,
+      accounts: sql<number>`count(*)::int`,
+    })
+    .from(accountSnapshots)
+    .where(
+      and(
+        inArray(accountSnapshots.accountId, investmentAccountIds),
+        gte(accountSnapshots.date, from),
+        lte(accountSnapshots.date, today),
+      ),
+    )
+    .groupBy(accountSnapshots.date)
+    .orderBy(asc(accountSnapshots.date));
+
+  // Only dates covering every investment account can be summed.
+  const complete = snapshots.filter((s) => s.accounts === investmentAccountIds.length);
+  const valuations: Valuation[] = complete.map((s) => ({
+    date: s.date,
+    value: BigInt(s.total),
+  }));
+
+  const timeWeighted = timeWeightedReturn(
+    valuations,
+    externalFlows.map((f) => ({ date: f.date, amount: f.amount })),
+  );
+
+  const personal =
+    valuations.length >= 2
+      ? xirr([
+          { date: valuations[0].date, amount: -valuations[0].value },
+          ...externalFlows.map((f) => ({ date: f.date, amount: -f.amount })),
+          { date: valuations[valuations.length - 1].date, amount: valuations[valuations.length - 1].value },
+        ])
+      : ({
+          status: 'unavailable',
+          reason: 'No portfolio value is recorded at the start of this period.',
+        } as XirrResult);
+
+  const returnBlocked =
+    valuations.length >= 2
+      ? null
+      : `Slope has ${valuations.length === 1 ? 'one' : 'no'} recorded portfolio value in this ` +
+        `period. A return needs a value at both ends — the opening figure cannot be ` +
+        `reconstructed, because a market move leaves no transaction behind. Values are ` +
+        `recorded daily from now on.`;
+
+  const benchmarkPricesInRange = await getBenchmarkPrices(SP500, from, today);
+  const benchmarkReturn = priceReturn(benchmarkPricesInRange);
+
+  const perAccount: PortfolioAccount[] = [...new Set(holdings.map((h) => h.accountId))].map((id) => {
+    const accountHoldings = holdings.filter((h) => h.accountId === id);
+    const accountValues = accountHoldings.map((h) => h.value).filter((v): v is Money => v !== null);
+    const accountFlows = flows.filter((f) => f.accountId === id && f.flowType !== 'internal');
+    const dates = accountFlows.map((f) => f.date).sort();
+
+    return {
+      id,
+      name: accountHoldings[0].accountName,
+      institutionName: accountHoldings[0].institutionName,
+      value: accountValues.length > 0 ? sum(accountValues, currency) : null,
+      contributions: {
+        minor: accountFlows
+          .filter((f) => f.flowType === 'contribution')
+          .reduce((acc, f) => acc + f.amount, 0n),
+        currency,
+      },
+      withdrawals: {
+        minor: accountFlows
+          .filter((f) => f.flowType === 'withdrawal')
+          .reduce((acc, f) => acc + f.amount, 0n),
+        currency,
+      },
+      flowsSince: dates[0] ?? null,
+    };
+  });
+
+  return {
+    currency,
+    today,
+    range,
+    totalValue,
+    accounts: perAccount,
+    holdings,
+    allocation,
+    contributions: { minor: contributions, currency },
+    withdrawals: { minor: withdrawals, currency },
+    personal,
+    timeWeighted,
+    benchmark:
+      benchmarkReturn.status === 'ok'
+        ? { label: 'S&P 500', rate: benchmarkReturn.rate }
+        : { label: 'S&P 500', unavailable: benchmarkReturn.reason },
+    returnBlocked,
+  };
+}
+
+export { investmentReturn };

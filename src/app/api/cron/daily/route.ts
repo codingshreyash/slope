@@ -3,6 +3,7 @@ import { safeEqual } from '@/lib/crypto';
 import { env } from '@/lib/env';
 import { syncAndClassify } from '@/lib/plaid/sync';
 import { pruneExpiredSessions } from '@/lib/auth/session';
+import { refreshBenchmark } from '@/lib/portfolio/benchmark';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -33,6 +34,9 @@ export async function POST(request: Request) {
   try {
     const { results, classification, snapshots } = await syncAndClassify();
     const prunedSessions = await pruneExpiredSessions();
+    // Non-fatal: stored levels still answer every question about a past
+    // period, so a benchmark outage costs freshness and nothing else.
+    const benchmark = await refreshBenchmark();
 
     // Counts only — never balances, merchants or account names (spec §18).
     return NextResponse.json({
@@ -44,6 +48,8 @@ export async function POST(request: Request) {
       uncategorized: classification.uncategorized,
       transferPairs: classification.transferPairs,
       prunedSessions,
+      benchmarkPrices: benchmark.stored,
+      benchmarkOk: benchmark.ok,
     });
   } catch (error) {
     console.error('[cron] daily job failed:', error instanceof Error ? error.name : 'unknown');
