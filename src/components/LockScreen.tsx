@@ -5,7 +5,11 @@ import { useRouter } from 'next/navigation';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { SlopeMark } from './SlopeMark';
 
-type Mode = 'unlock' | 'setup';
+/**
+ * `adopt` is setup on a deployment that already has an owner and data — the
+ * owner arriving from a new domain, where the passkey they have does not work.
+ */
+type Mode = 'unlock' | 'setup' | 'adopt';
 
 /**
  * The only screen between the icon tap and the dashboard.
@@ -19,6 +23,7 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [handle, setHandle] = useState('');
+  const [claimSecret, setClaimSecret] = useState('');
 
   async function post(path: string, body?: unknown) {
     const res = await fetch(path, {
@@ -35,10 +40,18 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
     setBusy(true);
     setError(null);
     try {
-      if (mode === 'setup') {
-        const name = handle.trim();
-        if (!name) throw new Error('Choose a name first.');
-        const options = await post('/api/auth/register/options', { handle: name });
+      if (mode === 'setup' || mode === 'adopt') {
+        let payload: Record<string, string>;
+        if (mode === 'adopt') {
+          const secret = claimSecret.trim();
+          if (!secret) throw new Error('Enter the claim secret first.');
+          payload = { claimSecret: secret };
+        } else {
+          const name = handle.trim();
+          if (!name) throw new Error('Choose a name first.');
+          payload = { handle: name };
+        }
+        const options = await post('/api/auth/register/options', payload);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const attestation = await startRegistration({ optionsJSON: options as any });
         await post('/api/auth/register/verify', { response: attestation });
@@ -77,13 +90,26 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
           />
         )}
 
+        {mode === 'adopt' && (
+          <input
+            value={claimSecret}
+            onChange={(e) => setClaimSecret(e.target.value)}
+            placeholder="Claim secret"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+            className="mt-6 w-full rounded-lg border border-border bg-card px-4 py-3 text-body text-text outline-none placeholder:text-text-muted focus:border-brand disabled:opacity-50"
+          />
+        )}
+
         <button
           type="button"
           onClick={run}
           disabled={busy}
           className="mt-4 w-full rounded-lg bg-brand px-4 py-3 text-body font-medium text-on-brand transition-opacity active:opacity-80 disabled:opacity-50"
         >
-          {busy ? 'Waiting…' : mode === 'setup' ? 'Create passkey' : 'Unlock'}
+          {busy ? 'Waiting…' : mode === 'unlock' ? 'Unlock' : 'Create passkey'}
         </button>
 
         {error && (

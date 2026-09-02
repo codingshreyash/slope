@@ -1,55 +1,37 @@
 import { NextResponse } from 'next/server';
-import { getSessionState, isUnclaimed } from '@/lib/auth/session';
+import { getSessionState } from '@/lib/auth/session';
 import { beginRegistration, claimDeployment } from '@/lib/auth/webauthn';
+import { authorizeRegistration } from '@/lib/auth/registration';
+import type { RegistrationRequest } from '@/lib/auth/registration';
 import { errorResponse, guardRequest } from '@/lib/auth/route-helpers';
 
 /**
- * Registration is allowed in exactly two situations:
- *
- *   1. The deployment has no user yet — first-run setup claims it.
- *   2. An unlocked session is adding another device.
- *
- * Any other request is refused. Slope is single-user by design (spec §2), so
- * an open registration endpoint would be a way to hand someone else the
- * dashboard.
+ * Registration is refused unless authorizeRegistration says otherwise — an
+ * open registration endpoint would be a way to hand someone else the
+ * dashboard. That decision lives in lib so it can be tested without a request
+ * scope; this route only carries it out.
  */
 export async function POST(request: Request) {
   const blocked = guardRequest(request, 'register:options', 10);
   if (blocked) return blocked;
 
   try {
-    const unclaimed = await isUnclaimed();
+    const body = (await request.json().catch(() => ({}))) as RegistrationRequest;
+    const decision = await authorizeRegistration(body, await getSessionState());
 
-    if (unclaimed) {
-      const body = (await request.json().catch(() => ({}))) as {
-        handle?: unknown;
-        displayName?: unknown;
-      };
-      const handle = typeof body.handle === 'string' ? body.handle.trim() : '';
-      if (handle.length < 1 || handle.length > 64) {
-        return NextResponse.json({ error: 'Choose a name between 1 and 64 characters.' }, { status: 400 });
-      }
-      const displayName =
-        typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName.trim() : handle;
-
-      const user = await claimDeployment(handle, displayName);
-      const options = await beginRegistration({
-        userId: user.id,
-        handle: user.handle,
-        displayName: user.displayName,
-      });
-      return NextResponse.json(options);
+    if (decision.kind === 'refused') {
+      return NextResponse.json({ error: decision.error }, { status: decision.status });
     }
 
-    const state = await getSessionState();
-    if (state.status !== 'unlocked') {
-      return NextResponse.json({ error: 'This deployment already has an owner.' }, { status: 403 });
-    }
+    const user =
+      decision.kind === 'create'
+        ? await claimDeployment(decision.handle, decision.displayName)
+        : decision.user;
 
     const options = await beginRegistration({
-      userId: state.user.id,
-      handle: state.user.handle,
-      displayName: state.user.displayName,
+      userId: user.id,
+      handle: user.handle,
+      displayName: user.displayName,
     });
     return NextResponse.json(options);
   } catch (error) {

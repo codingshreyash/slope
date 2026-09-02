@@ -52,6 +52,18 @@ const schema = z.object({
   CRON_SECRET: z.string().min(16, 'CRON_SECRET must be at least 16 characters').optional(),
 
   /*
+   * Authorises registering a passkey on a new domain for a deployment that
+   * already holds data. A passkey is bound to the domain it was made on, so
+   * moving Slope to a new host leaves the owner unable to sign in; this is how
+   * they prove the deployment is theirs. Not needed for a genuinely empty
+   * first run.
+   */
+  SLOPE_CLAIM_SECRET: z
+    .string()
+    .min(16, 'SLOPE_CLAIM_SECRET must be at least 16 characters')
+    .optional(),
+
+  /*
    * Web Push (Phase 8). Optional: without them Slope still records
    * notifications and shows them in the app, it just cannot deliver one to a
    * device. Generate with `pnpm push:keys`.
