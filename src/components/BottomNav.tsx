@@ -15,6 +15,9 @@ const ITEMS = [
   { href: '/more', label: 'More', icon: MoreIcon },
 ] as const;
 
+/** Tab order, which is also the order a swipe moves through them. */
+export const TAB_HREFS: string[] = ITEMS.map((item) => item.href);
+
 export function BottomNav() {
   const pathname = usePathname();
 
