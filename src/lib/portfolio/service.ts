@@ -197,8 +197,32 @@ export async function getPortfolio(range: RangeKey): Promise<PortfolioView | nul
     flowsInWindow.map((f) => ({ date: f.date, amount: f.amount })),
   );
 
+  /*
+   * A money-weighted return is an annual rate. Over a window of days it
+   * annualises noise: this portfolio moved -0.556% in one day, which XIRR
+   * faithfully reports as -86.92% a year. The arithmetic is right and the
+   * number is not an answer to any question the owner has — nobody lost 87%.
+   *
+   * Below a month there is nothing honest to say, so nothing is said.
+   */
+  const windowDays =
+    openedOn && closedOn
+      ? Math.round(
+          (Date.parse(`${closedOn}T00:00:00Z`) - Date.parse(`${openedOn}T00:00:00Z`)) / 86_400_000,
+        )
+      : 0;
+  const MIN_DAYS_TO_ANNUALISE = 30;
+
   const personal =
-    valuations.length >= 2
+    windowDays < MIN_DAYS_TO_ANNUALISE
+      ? ({
+          status: 'unavailable',
+          reason:
+            `A money-weighted return is an annual rate, and Slope has ${windowDays === 1 ? 'one day' : `${windowDays} days`} ` +
+            `of portfolio value to work from. Annualising that turns an ordinary day into a ` +
+            `figure that looks like a catastrophe. It appears once there is a month to measure.`,
+        } as XirrResult)
+      : valuations.length >= 2
       ? xirr([
           { date: valuations[0].date, amount: -valuations[0].value },
           ...flowsInWindow.map((f) => ({ date: f.date, amount: -f.amount })),
