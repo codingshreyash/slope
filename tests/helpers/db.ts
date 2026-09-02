@@ -38,7 +38,7 @@ export async function resetDatabase(): Promise<void> {
   await sql`TRUNCATE TABLE
     sessions, webauthn_challenges, webauthn_credentials, users,
     transaction_splits, account_snapshots, categorization_rules, categories,
-    investment_cash_flows, benchmark_prices, subscription_charges, subscriptions,
+    investment_cash_flows, benchmark_prices, subscription_charges, subscriptions, imports,
     transactions, investment_holdings, securities, accounts, plaid_items, institutions
   RESTART IDENTITY CASCADE`;
 }

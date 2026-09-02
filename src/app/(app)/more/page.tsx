@@ -7,6 +7,7 @@ const SECTIONS = [
   { href: '/transactions', label: 'Transactions', hint: 'Recent activity', ready: true },
   { href: '/subscriptions', label: 'Subscriptions', hint: 'Recurring services and price changes', ready: true },
   { href: '/settings/rules', label: 'Rules', hint: 'Automatic categorization', ready: true },
+  { href: '/import', label: 'Import', hint: 'Add history from a CSV statement', ready: true },
   { href: '/settings', label: 'Settings', hint: 'Notifications, passkeys', ready: false },
 ] as const;
 

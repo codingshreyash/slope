@@ -20,6 +20,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
@@ -254,6 +255,16 @@ export const transactions = pgTable('transactions', {
   excludedFromSpending: boolean('excluded_from_spending').notNull().default(false),
   /** The opposite leg of a matched transfer, if one was found. */
   transferPairId: uuid('transfer_pair_id'),
+  /**
+   * Where this transaction came from: 'plaid' | 'csv'.
+   *
+   * Provenance matters because the two behave differently — a Plaid row is
+   * re-synced and can be corrected upstream, an imported row is only ever what
+   * the statement said.
+   */
+  source: text('source').notNull().default('plaid'),
+  /** The import that created this row, when it came from a file. */
+  importId: uuid('import_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -511,3 +522,40 @@ export const subscriptionCharges = pgTable('subscription_charges', {
 ]);
 
 export type Subscription = typeof subscriptions.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Phase 7 — Historical import.
+// ---------------------------------------------------------------------------
+
+/**
+ * One CSV import, staged before it is applied.
+ *
+ * A file is parsed, normalized and reconciled against existing history at
+ * upload time, and the result is held here for review. Nothing reaches the
+ * ledger until the owner confirms it (spec §14: never silently import
+ * ambiguous data).
+ *
+ * `staged` holds the reconciled rows as JSON. At personal scale a statement is
+ * a few hundred rows, so this avoids a staging table without any real cost —
+ * and the payload never crosses to the browser in full.
+ */
+export const imports = pgTable('imports', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  filename: text('filename').notNull(),
+  /** Which format profile read the file. */
+  profileId: text('profile_id').notNull(),
+  accountId: uuid('account_id')
+    .notNull()
+    .references(() => accounts.id, { onDelete: 'cascade' }),
+  currency: text('currency').notNull(),
+  dateOrder: text('date_order').notNull(),
+  /** 'preview' | 'applied' | 'discarded' */
+  status: text('status').notNull().default('preview'),
+  staged: jsonb('staged').notNull(),
+  rowsImported: integer('rows_imported').notNull().default(0),
+  rowsSkipped: integer('rows_skipped').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
+});
+
+export type Import = typeof imports.$inferSelect;
