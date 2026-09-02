@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUnlockedApi } from '@/lib/auth/api-guard';
-import { syncAllItems, syncItemById } from '@/lib/plaid/sync';
+import { syncAndClassify } from '@/lib/plaid/sync';
 import { plaidErrorResponse } from '@/lib/plaid/errors';
 
 /**
@@ -13,12 +13,11 @@ export async function POST(request: Request) {
 
   try {
     const body = (await request.json().catch(() => ({}))) as { plaidItemId?: unknown };
-    const results =
-      typeof body.plaidItemId === 'string'
-        ? [await syncItemById(body.plaidItemId)]
-        : await syncAllItems();
+    const { results, classification, snapshots } = await syncAndClassify(
+      typeof body.plaidItemId === 'string' ? body.plaidItemId : undefined,
+    );
 
-    return NextResponse.json({ ok: true, results });
+    return NextResponse.json({ ok: true, results, classification, snapshots });
   } catch (error) {
     return plaidErrorResponse(error);
   }

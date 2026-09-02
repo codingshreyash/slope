@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUnlockedApi } from '@/lib/auth/api-guard';
-import { linkItem, syncItemById } from '@/lib/plaid/sync';
+import { linkItem, syncAndClassify } from '@/lib/plaid/sync';
 import { plaidErrorResponse } from '@/lib/plaid/errors';
 
 /**
@@ -23,8 +23,8 @@ export async function POST(request: Request) {
 
     // Plaid may still be preparing transactions for a brand-new Item. That is
     // reported as a warning on the result, not a failure of the connection.
-    const result = await syncItemById(plaidItemId);
-    return NextResponse.json({ ok: true, result });
+    const { results, classification } = await syncAndClassify(plaidItemId);
+    return NextResponse.json({ ok: true, result: results[0], classification });
   } catch (error) {
     return plaidErrorResponse(error);
   }

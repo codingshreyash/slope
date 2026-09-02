@@ -35,6 +35,8 @@ import {
   normalizeTransaction,
 } from './normalize';
 import { openAccessToken, sealAccessToken } from './token';
+import { applyClassification, type ClassificationSummary } from '@/lib/categories/apply';
+import { recordObservedSnapshots } from '@/lib/networth/service';
 
 export { openAccessToken, sealAccessToken };
 
@@ -98,6 +100,23 @@ export async function linkItem(publicToken: string): Promise<{ plaidItemId: stri
     .returning();
 
   return { plaidItemId: row.id };
+}
+
+/**
+ * Sync, then make sense of what arrived.
+ *
+ * Classification runs over the whole ledger rather than just the new rows, so
+ * a rule written today also fixes history — which is what someone expects
+ * after saying "always categorize this as Dining". At personal scale that is a
+ * few hundred rows and costs nothing.
+ */
+export async function syncAndClassify(
+  plaidItemId?: string,
+): Promise<{ results: SyncResult[]; classification: ClassificationSummary; snapshots: number }> {
+  const results = plaidItemId ? [await syncItemById(plaidItemId)] : await syncAllItems();
+  const snapshots = await recordObservedSnapshots();
+  const classification = await applyClassification();
+  return { results, classification, snapshots };
 }
 
 export async function syncAllItems(): Promise<SyncResult[]> {
