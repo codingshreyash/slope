@@ -15,7 +15,7 @@ export interface HeroProps {
   changeAbsolute: string | null;
   changeFraction: number | null;
   trackingSince: string | null;
-  limitedBy: string | null;
+  limitingAccounts: string[];
   /** Where the range selector links. Home and the detail page differ. */
   basePath: string;
   /** Home wraps the number in a link to the detail page; the detail page does not. */
@@ -101,8 +101,10 @@ export function NetWorthHero(props: HeroProps) {
             The full explanation lives on the Net Worth screen.
           */
           <p className="flex h-24 items-center rounded-lg border border-dashed border-border px-4 text-label leading-relaxed text-text-muted">
-            {props.limitedBy
-              ? `Not enough history yet — ${props.limitedBy} has only been tracked since today.`
+            {props.limitingAccounts.length > 0
+              ? `Not enough history yet — ${listAccounts(props.limitingAccounts)} ${
+                  props.limitingAccounts.length === 1 ? 'has' : 'have'
+                } no history before ${props.trackingSince ?? 'now'}.`
               : 'Not enough history to draw a line yet.'}
           </p>
         )}
@@ -130,6 +132,13 @@ export function NetWorthHero(props: HeroProps) {
       )}
     </section>
   );
+}
+
+/** "A", "A and B", "A, B and C" — naming every account, not an arbitrary one. */
+function listAccounts(names: string[]): string {
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 function formatDate(date: string): string {

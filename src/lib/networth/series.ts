@@ -37,8 +37,15 @@ export interface Series {
   currency: string | null;
   /** First date every account is known. Null when no such date exists. */
   validFrom: FinancialDate | null;
-  /** The account whose history starts latest, i.e. what limits the chart. */
-  limitedBy: string | null;
+  /**
+   * EVERY account whose history starts at that latest date.
+   *
+   * Naming just one is misleading when several tie: it reads as though that
+   * single account is the obstacle, when in this deployment all three
+   * investment accounts began on the same day and removing any one would
+   * change nothing.
+   */
+  limitingAccounts: string[];
 }
 
 /**
@@ -53,7 +60,7 @@ export function netWorthSeries(
   range: { from: FinancialDate; to: FinancialDate },
 ): Series {
   if (accounts.length === 0) {
-    return { points: [], currency: null, validFrom: null, limitedBy: null };
+    return { points: [], currency: null, validFrom: null, limitingAccounts: [] };
   }
 
   const currencies = new Set(accounts.map((a) => a.currency));
@@ -62,17 +69,27 @@ export function netWorthSeries(
   }
   const currency = [...currencies][0];
 
-  // The earliest date every account knows about, and who sets it.
-  let validFrom: FinancialDate | null = null;
-  let limitedBy: string | null = null;
-  for (const account of accounts) {
-    const earliest = earliestDate(account.balances);
-    if (!earliest) return { points: [], currency, validFrom: null, limitedBy: account.name };
-    if (validFrom === null || earliest > validFrom) {
-      validFrom = earliest;
-      limitedBy = account.name;
-    }
+  // The earliest date every account knows about, and everyone who sets it.
+  const unknown = accounts.filter((a) => earliestDate(a.balances) === null);
+  if (unknown.length > 0) {
+    return {
+      points: [],
+      currency,
+      validFrom: null,
+      limitingAccounts: unknown.map((a) => a.name),
+    };
   }
+
+  let validFrom: FinancialDate | null = null;
+  for (const account of accounts) {
+    const earliest = earliestDate(account.balances) as FinancialDate;
+    if (validFrom === null || earliest > validFrom) validFrom = earliest;
+  }
+
+  const limitingAccounts = accounts
+    .filter((a) => earliestDate(a.balances) === validFrom)
+    .map((a) => a.name)
+    .sort();
 
   const start = (validFrom as string) > range.from ? (validFrom as string) : range.from;
   const points: SeriesPoint[] = [];
@@ -93,7 +110,7 @@ export function netWorthSeries(
     if (complete) points.push({ date, value: total });
   }
 
-  return { points, currency, validFrom, limitedBy };
+  return { points, currency, validFrom, limitingAccounts };
 }
 
 function earliestDate(balances: ReadonlyMap<FinancialDate, bigint>): FinancialDate | null {

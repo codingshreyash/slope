@@ -86,7 +86,7 @@ describe('building the series', () => {
     );
 
     expect(series.validFrom).toBe('2026-06-01');
-    expect(series.limitedBy).toBe('New Brokerage');
+    expect(series.limitingAccounts).toEqual(['New Brokerage']);
     expect(series.points).toHaveLength(1);
   });
 
@@ -110,7 +110,26 @@ describe('building the series', () => {
 
     expect(series.points).toHaveLength(1);
     expect(series.validFrom).toBe('2026-09-01');
-    expect(series.limitedBy).toBe('Roth IRA');
+    expect(series.limitingAccounts).toEqual(['Roth IRA']);
+  });
+
+  it('names EVERY account tied at the latest start, not an arbitrary one', () => {
+    // All three of this deployment's investment accounts began the same day.
+    // Blaming one of them reads as though removing it would help; it would not.
+    const series = netWorthSeries(
+      [
+        history('TD Checking', 'asset', [
+          ['2026-06-08', 65680n],
+          ['2026-09-01', 65680n],
+        ]),
+        history('Equity Awards', 'asset', [['2026-09-01', 652440n]]),
+        history('Roth IRA', 'asset', [['2026-09-01', 8188389n]]),
+        history('Brokerage', 'asset', [['2026-09-01', 5955164n]]),
+      ],
+      { from: '2026-01-01', to: '2026-09-01' },
+    );
+
+    expect(series.limitingAccounts).toEqual(['Brokerage', 'Equity Awards', 'Roth IRA']);
   });
 
   it('returns nothing when an account has no history at all', () => {
@@ -122,7 +141,7 @@ describe('building the series', () => {
       { from: '2026-03-01', to: '2026-03-01' },
     );
     expect(series.points).toEqual([]);
-    expect(series.limitedBy).toBe('Mystery');
+    expect(series.limitingAccounts).toEqual(['Mystery']);
   });
 
   it('clips to the requested range', () => {

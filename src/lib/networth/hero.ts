@@ -44,7 +44,7 @@ export async function buildHero(
             timeZone: 'UTC',
           })
         : null,
-      limitedBy: series.points.length >= 2 ? null : series.limitedBy,
+      limitingAccounts: series.points.length >= 2 ? [] : series.limitingAccounts,
       basePath,
       linkToDetail,
     },
