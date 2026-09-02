@@ -50,6 +50,13 @@
       "when": 1788355515607,
       "tag": "0006_fine_morlun",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1788357581797,
+      "tag": "0007_fearless_hitman",
+      "breakpoints": true
     }
   ]
 }

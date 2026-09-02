@@ -15,17 +15,23 @@ import {
   resolveSession,
   revokeSession,
   findSessionByToken,
-  isUnclaimed,
+  isUnclaimed as isUnclaimedFor,
+  hasOwner,
   pruneExpiredSessions,
   type SessionState,
 } from './session-core';
 
 export const SESSION_COOKIE = 'slope_session';
 
+/** Is this deployment claimable from the domain Slope is being served on? */
+export async function isUnclaimed(): Promise<boolean> {
+  return isUnclaimedFor(env().SLOPE_RP_ID);
+}
+
 export {
   LOCK_AFTER_MS,
   SESSION_TTL_MS,
-  isUnclaimed,
+  hasOwner,
   pruneExpiredSessions,
   reauthenticate as markReauthenticated,
   type SessionState,

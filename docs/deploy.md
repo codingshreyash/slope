@@ -1,0 +1,114 @@
+# Deploying Slope
+
+Target: Vercel + Neon (decision D8). Everything here is a step only you can
+take, because each one needs an account or a secret.
+
+## Before you start
+
+Slope currently holds **401 transactions, 4 institutions, 21 holdings and your
+account snapshots**. The snapshots matter most: an investment balance cannot be
+reconstructed after the fact, so every day of net-worth history is a day Slope
+observed and can never observe again. The steps below move that data rather
+than starting empty.
+
+## 1. Create the database
+
+Make a Neon project and copy its pooled connection string. It must include
+`?sslmode=require`.
+
+## 2. Copy your data across
+
+```bash
+TARGET_DATABASE_URL='postgresql://...neon.tech/slope?sslmode=require' pnpm deploy:data
+```
+
+It refuses to run if the target already holds tables, and compares row counts
+table by table afterwards.
+
+## 3. Push to GitHub
+
+```bash
+gh repo create slope --private --source=. --push
+```
+
+Private. `.env.local` is gitignored, but the repository still describes exactly
+how your money is organised.
+
+## 4. Deploy
+
+```bash
+vercel login
+vercel link
+vercel --prod
+```
+
+The first deploy will fail to boot until step 5 — env validation is fail-fast by
+design.
+
+## 5. Environment variables
+
+Set these in the Vercel project (Settings → Environment Variables). Take the
+values from your `.env.local`; they should never pass through a chat window or a
+shell history.
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | The Neon pooled URL from step 1 |
+| `SLOPE_ENCRYPTION_KEY` | **The same key as `.env.local`** |
+| `SLOPE_TZ` | `America/New_York` |
+| `SLOPE_ORIGIN` | `https://your-app.vercel.app` — exact, no trailing slash |
+| `SLOPE_RP_ID` | `your-app.vercel.app` — hostname only, no scheme |
+| `PLAID_CLIENT_ID` | From `.env.local` |
+| `PLAID_SECRET` | From `.env.local` |
+| `PLAID_ENV` | `production` |
+| `CRON_SECRET` | From `.env.local` |
+| `SLOPE_VAPID_PUBLIC_KEY` | `pnpm push:keys` |
+| `SLOPE_VAPID_PRIVATE_KEY` | Same run |
+
+**The encryption key must match.** With a different key the Plaid tokens that
+came across are unreadable and every institution has to be linked again.
+
+`SLOPE_ORIGIN` and `SLOPE_RP_ID` must match the domain exactly. They are checked
+on every request and on every passkey ceremony; a mismatch fails closed.
+
+## 6. Create a passkey on the new domain
+
+Open the deployed URL. It will offer setup, **even though your local passkey
+exists** — a passkey is bound to the domain that created it, so `localhost` and
+the deployed host need separate ones. Your local passkey keeps working locally.
+
+## 7. Confirm it works
+
+- Sign in with the new passkey
+- **More → Accounts → Sync** — the Plaid tokens should work unchanged, which
+  proves the encryption key came across correctly
+- Home should show the same net worth, and the trajectory should still have the
+  snapshots from before the move
+- Add Slope to your home screen, then **More → Notifications → Enable on this
+  device**. Push needs HTTPS and an installed PWA, which is why it could never
+  be tested on localhost.
+
+## 8. The daily job
+
+`vercel.json` schedules `/api/cron/daily` for 09:00 UTC. Confirm it ran the next
+day: More → Accounts should show a fresh sync time.
+
+This job is what makes the net-worth chart fill in. **A missed day is a
+permanent gap** — an investment balance recorded nowhere cannot be recovered
+later.
+
+## OAuth institutions
+
+Large banks (Chase, Wells Fargo, Schwab) redirect to their own site during Link.
+Register `https://your-app.vercel.app/accounts` in the Plaid dashboard under
+Developers → API, then set `PLAID_REDIRECT_URI` to the same value. This is now
+possible for the first time; localhost could never satisfy it.
+
+## Known limits of this deployment
+
+- **Rate limiting is in-process.** Vercel may run several instances, in which
+  case the limits bound each one rather than the deployment. See the threat
+  model.
+- **The cron has 60 seconds.** Syncing four institutions takes most of that. If
+  it starts timing out, the fix is to sync one institution per invocation
+  rather than raising the ceiling.

@@ -89,10 +89,17 @@ export async function beginRegistration(opts: {
   handle: string;
   displayName: string;
 }) {
+  // Only credentials for THIS domain can conflict; one registered elsewhere
+  // is not a duplicate here.
   const existing = await db
     .select({ id: webauthnCredentials.id, transports: webauthnCredentials.transports })
     .from(webauthnCredentials)
-    .where(eq(webauthnCredentials.userId, opts.userId));
+    .where(
+      and(
+        eq(webauthnCredentials.userId, opts.userId),
+        eq(webauthnCredentials.rpId, env().SLOPE_RP_ID),
+      ),
+    );
 
   const options = await generateRegistrationOptions({
     rpName: env().SLOPE_RP_NAME,
@@ -138,6 +145,7 @@ export async function finishRegistration(response: RegistrationResponseJSON, lab
   await db.insert(webauthnCredentials).values({
     id: credential.id,
     userId: pending.userId,
+    rpId: env().SLOPE_RP_ID,
     publicKey: Buffer.from(credential.publicKey).toString('base64url'),
     counter: credential.counter,
     transports: credential.transports ?? null,
@@ -166,7 +174,12 @@ export async function finishAuthentication(response: AuthenticationResponseJSON)
   const rows = await db
     .select()
     .from(webauthnCredentials)
-    .where(eq(webauthnCredentials.id, response.id))
+    .where(
+      and(
+        eq(webauthnCredentials.id, response.id),
+        eq(webauthnCredentials.rpId, env().SLOPE_RP_ID),
+      ),
+    )
     .limit(1);
 
   const stored = rows[0];

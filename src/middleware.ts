@@ -12,7 +12,14 @@ import { NextResponse, type NextRequest } from 'next/server';
  * named explicitly rather than the policy being loosened globally.
  */
 export function middleware(request: NextRequest) {
-  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+  /*
+   * Web Crypto and btoa rather than Buffer: middleware runs on the Edge
+   * runtime, where Node globals are polyfilled at best. Sticking to platform
+   * APIs means this cannot fail only in production.
+   */
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const nonce = btoa(String.fromCharCode(...bytes));
   const isDev = process.env.NODE_ENV !== 'production';
 
   const csp = [

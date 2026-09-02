@@ -1,10 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db';
-import { sessions, users } from '@/db/schema';
+import { sessions, users, webauthnCredentials } from '@/db/schema';
 import {
   LOCK_AFTER_MS,
   SESSION_TTL_MS,
   findSessionByToken,
+  hasOwner,
   hashToken,
   issueSession,
   isUnclaimed,
@@ -175,10 +176,37 @@ describe('unknown and revoked tokens', () => {
 });
 
 describe('deployment claiming', () => {
-  it('is unclaimed until a user exists', async () => {
-    expect(await isUnclaimed()).toBe(true);
-    await makeUser();
-    expect(await isUnclaimed()).toBe(false);
+  it('is unclaimed until a passkey exists for this domain', async () => {
+    expect(await isUnclaimed('localhost')).toBe(true);
+
+    const user = await makeUser();
+    // A user alone is not enough — they must be able to sign in from HERE.
+    expect(await isUnclaimed('localhost')).toBe(true);
+
+    await db.insert(webauthnCredentials).values({
+      id: 'cred_local',
+      userId: user.id,
+      rpId: 'localhost',
+      publicKey: 'x',
+    });
+    expect(await isUnclaimed('localhost')).toBe(false);
+  });
+
+  it('is claimable on a new domain even though it has an owner', async () => {
+    // Exactly the deploy case: a database restored from localhost onto a real
+    // host. The passkey cannot work there, so the deployment must be
+    // claimable rather than permanently locked.
+    const user = await makeUser();
+    await db.insert(webauthnCredentials).values({
+      id: 'cred_local',
+      userId: user.id,
+      rpId: 'localhost',
+      publicKey: 'x',
+    });
+
+    expect(await isUnclaimed('localhost')).toBe(false);
+    expect(await isUnclaimed('slope.example.com')).toBe(true);
+    expect(await hasOwner()).toBe(true);
   });
 
   it('refuses a second user with the same handle', async () => {

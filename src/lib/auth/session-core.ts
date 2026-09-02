@@ -12,7 +12,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { eq, lt } from 'drizzle-orm';
 import { db } from '@/db';
-import { sessions, users, type Session, type User } from '@/db/schema';
+import { sessions, users, webauthnCredentials, type Session, type User } from '@/db/schema';
 
 /** Idle time after which the passkey must be presented again (spec §18). */
 export const LOCK_AFTER_MS = 5 * 60 * 1000;
@@ -138,8 +138,26 @@ export async function pruneExpiredSessions(now = new Date()): Promise<number> {
   return deleted.length;
 }
 
-/** True when this deployment has no user yet, i.e. first-run setup. */
-export async function isUnclaimed(): Promise<boolean> {
-  const rows = await db.select({ id: users.id }).from(users).limit(1);
+/**
+ * True when nobody can sign in *here* yet.
+ *
+ * Not simply "no user exists". A passkey only works on the domain it was
+ * created for, so a deployment restored from another host has an owner and no
+ * way for them to authenticate. Scoping the question to this relying party
+ * makes the first run on a new domain work, while leaving the original
+ * domain's credentials untouched and still valid there.
+ */
+export async function isUnclaimed(rpId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: webauthnCredentials.id })
+    .from(webauthnCredentials)
+    .where(eq(webauthnCredentials.rpId, rpId))
+    .limit(1);
   return rows.length === 0;
+}
+
+/** Whether anyone has ever claimed this deployment, on any domain. */
+export async function hasOwner(): Promise<boolean> {
+  const rows = await db.select({ id: users.id }).from(users).limit(1);
+  return rows.length > 0;
 }

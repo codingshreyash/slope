@@ -23,7 +23,8 @@
     "pretest": "tsx scripts/test-db.mts",
     "push:keys": "tsx scripts/vapid-keys.mts",
     "key:rotate": "tsx scripts/rotate-key.mts",
-    "backup": "tsx scripts/backup.mts"
+    "backup": "tsx scripts/backup.mts",
+    "deploy:data": "tsx scripts/deploy-data.mts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",

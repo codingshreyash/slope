@@ -55,6 +55,16 @@ export const webauthnCredentials = pgTable('webauthn_credentials', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   publicKey: text('public_key').notNull(),
+  /**
+   * The relying party this credential was created for — the domain.
+   *
+   * A passkey is bound to its origin: one registered on `localhost` cannot
+   * authenticate on a deployed host, and vice versa. Recording it means Slope
+   * can tell "this deployment has an owner" from "this deployment has an owner
+   * who cannot get in from here", which is the difference between a working
+   * first run on a new domain and a permanent lockout.
+   */
+  rpId: text('rp_id').notNull().default('localhost'),
   /** Signature counter; a decrease signals a cloned authenticator. */
   counter: integer('counter').notNull().default(0),
   transports: text('transports').array(),
