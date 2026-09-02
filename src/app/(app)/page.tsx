@@ -6,6 +6,7 @@ import { Amount } from '@/components/Amount';
 import { NetWorthHero } from '@/components/NetWorthHero';
 import { Placeholder, ScreenHeading } from '@/components/Placeholder';
 import { buildHero, parseRange } from '@/lib/networth/hero';
+import { getCashFlow } from '@/lib/cashflow/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +61,8 @@ export default async function HomePage({
     .select({ n: sql<number>`count(*)::int` })
     .from(accounts);
 
+  const cashFlow = await getCashFlow();
+
   return (
     <>
       <ScreenHeading>Home</ScreenHeading>
@@ -87,15 +90,32 @@ export default async function HomePage({
           </Link>
         )}
 
-        <Link
-          href="/cash-flow"
-          className="block rounded-xl border border-border bg-card px-5 py-4 transition-colors active:bg-card-active"
-        >
-          <h2 className="text-label uppercase tracking-wider text-text-muted">Cash flow</h2>
-          <p className="mt-1.5 text-body text-text-secondary">
-            Income and spending totals arrive in Phase 4.
-          </p>
-        </Link>
+        {cashFlow?.current && (
+          <Link
+            href="/cash-flow"
+            className="block rounded-xl border border-border bg-card px-5 py-4 transition-colors active:bg-card-active"
+          >
+            <h2 className="text-label uppercase tracking-wider text-text-muted">
+              {new Date(`${cashFlow.currentMonth}-01T00:00:00Z`).toLocaleDateString('en-US', {
+                month: 'long',
+                timeZone: 'UTC',
+              })}{' '}
+              cash flow
+            </h2>
+            <p className="mt-1.5">
+              <Amount
+                minor={cashFlow.current.net.minor}
+                currency={cashFlow.currency}
+                signed
+                className="text-metric font-semibold tracking-tight text-text"
+              />
+            </p>
+            <p className="mt-1 text-label text-text-muted">
+              <Amount minor={cashFlow.current.income.minor} currency={cashFlow.currency} /> in ·{' '}
+              <Amount minor={cashFlow.current.spending.minor} currency={cashFlow.currency} /> out
+            </p>
+          </Link>
+        )}
 
         {needsReview.n > 0 && (
           <section className="rounded-xl border border-border bg-card px-5 py-4">
