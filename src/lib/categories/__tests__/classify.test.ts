@@ -41,8 +41,25 @@ describe('the taxonomy', () => {
   });
 
   it('treats only unambiguous own-account movement as a transfer', () => {
-    expect(mapProviderCategory('TRANSFER_IN', 'TRANSFER_IN_ACCOUNT_TRANSFER')).toBe('transfer');
+    // Savings and retirement name their own destination.
+    expect(mapProviderCategory('TRANSFER_IN', 'TRANSFER_IN_SAVINGS')).toBe('transfer');
     expect(mapProviderCategory('TRANSFER_OUT', 'TRANSFER_OUT_SAVINGS')).toBe('transfer');
+    expect(
+      mapProviderCategory('TRANSFER_OUT', 'TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS'),
+    ).toBe('transfer');
+  });
+
+  it('does NOT trust ACCOUNT_TRANSFER, despite the name', () => {
+    // Plaid applies it to person-to-person payments. Real examples from this
+    // deployment: paying a flatmate, three Venmo payments, Apple Cash, and an
+    // AWS bill — $186.91 of real spending that the label hid as "transfers".
+    // Pairing proves a transfer; a label does not.
+    expect(mapProviderCategory('TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER')).toBe(
+      'uncategorized',
+    );
+    expect(mapProviderCategory('TRANSFER_IN', 'TRANSFER_IN_ACCOUNT_TRANSFER')).toBe(
+      'uncategorized',
+    );
   });
 
   it('refuses to guess on person-to-person movement', () => {

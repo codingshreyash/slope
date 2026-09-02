@@ -78,13 +78,29 @@ const DETAILED_MAP: Readonly<Record<string, string>> = {
   FOOD_AND_DRINK_GROCERIES: 'groceries',
   FOOD_AND_DRINK_BEER_WINE_AND_LIQUOR: 'groceries',
 
-  // Unambiguous movement between the owner's own accounts.
-  TRANSFER_IN_ACCOUNT_TRANSFER: TRANSFER,
+  /*
+   * Movement whose destination is inherent in the subtype: a savings or
+   * retirement transfer is between the owner's own accounts by definition.
+   */
   TRANSFER_IN_SAVINGS: TRANSFER,
   TRANSFER_IN_INVESTMENT_AND_RETIREMENT_FUNDS: TRANSFER,
-  TRANSFER_OUT_ACCOUNT_TRANSFER: TRANSFER,
   TRANSFER_OUT_SAVINGS: TRANSFER,
   TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS: TRANSFER,
+
+  /*
+   * ACCOUNT_TRANSFER is NOT trusted, despite the name.
+   *
+   * Plaid applies it to person-to-person payments — real observed examples
+   * include paying a flatmate, three Venmo payments, Apple Cash and an AWS
+   * bill. Accepting the label hid $186.91 of genuine spending as "transfers".
+   *
+   * Pairing is what makes something a transfer, not a label. A real
+   * own-account move still becomes one when both legs are found; anything
+   * unproven stays uncategorized, where it is visible rather than quietly
+   * netted to zero.
+   */
+  TRANSFER_IN_ACCOUNT_TRANSFER: UNCATEGORIZED,
+  TRANSFER_OUT_ACCOUNT_TRANSFER: UNCATEGORIZED,
 
   /*
    * Ambiguous movement. A person-to-person payment may be a reimbursement, a
