@@ -153,6 +153,23 @@ export function normalizeRows(
         const signed = cleaned.negated ? -parsed : parsed;
         // Flip only if the file writes purchases as positive.
         amount = profile.amount.purchasesAre === 'negative' ? signed : -signed;
+      } else if (profile.amount.kind === 'typed') {
+        const cleaned = cleanAmount(row[profile.amount.column] ?? '');
+        if (!cleaned) {
+          problems.push({ line, reason: 'No amount.' });
+          return;
+        }
+        const type = (row[profile.amount.typeColumn] ?? '').trim();
+        if (!type) {
+          problems.push({
+            line,
+            reason: 'No transaction type, so the direction of the money is unknown.',
+          });
+          return;
+        }
+        const magnitude = fromDecimal(cleaned.text, opts.currency).minor;
+        const abs = magnitude < 0n ? -magnitude : magnitude;
+        amount = type.toLowerCase() === profile.amount.debitValue.toLowerCase() ? -abs : abs;
       } else {
         const debit = cleanAmount(row[profile.amount.debit] ?? '');
         const credit = cleanAmount(row[profile.amount.credit] ?? '');

@@ -158,10 +158,32 @@ export async function finishRegistration(response: RegistrationResponseJSON, lab
 }
 
 export async function beginAuthentication() {
+  /*
+   * Name the credentials registered for this domain.
+   *
+   * With an empty list the authenticator offers its own discoverable
+   * credentials, which on iOS means an account-picker sheet — "sign in with
+   * your passkey for Shreyash?" — between the tap and Face ID. Slope has one
+   * owner, so there is nothing to pick: naming the credential lets the OS go
+   * straight to the biometric.
+   *
+   * This does tell an unauthenticated caller the credential ids for this
+   * deployment. They are opaque handles, useless without the private key held
+   * in the Secure Enclave, and the endpoint is origin-checked and rate
+   * limited. Falling back to an empty list keeps a device whose credential is
+   * not in the database able to offer whatever it holds.
+   */
+  const registered = await db
+    .select({ id: webauthnCredentials.id, transports: webauthnCredentials.transports })
+    .from(webauthnCredentials)
+    .where(eq(webauthnCredentials.rpId, env().SLOPE_RP_ID));
+
   const options = await generateAuthenticationOptions({
     rpID: env().SLOPE_RP_ID,
-    // Empty: the authenticator offers its own discoverable credentials.
-    allowCredentials: [],
+    allowCredentials: registered.map((c) => ({
+      id: c.id,
+      transports: (c.transports ?? undefined) as AuthenticatorTransportFuture[] | undefined,
+    })),
     userVerification: 'required',
   });
   await storeChallenge(options.challenge, 'authentication');

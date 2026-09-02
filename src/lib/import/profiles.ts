@@ -12,6 +12,12 @@
 
 export type AmountSource =
   | { kind: 'signed'; column: string; purchasesAre: 'negative' | 'positive' }
+  /**
+   * One unsigned magnitude column, with a separate column saying which way the
+   * money went. The magnitude alone is not enough: read without the type, a
+   * $2,166 rent payment and a $2,166 deposit are the same row.
+   */
+  | { kind: 'typed'; column: string; typeColumn: string; debitValue: string }
   | { kind: 'debitCredit'; debit: string; credit: string };
 
 export interface ImportProfile {
@@ -33,6 +39,24 @@ export const PROFILES: readonly ImportProfile[] = [
     dateColumn: 'Transaction Date',
     descriptionColumns: ['Description'],
     amount: { kind: 'debitCredit', debit: 'Debit', credit: 'Credit' },
+  },
+  {
+    /*
+     * Capital One's 360 account export, which is not the card export above:
+     * different column names, and a Debit/Credit type column beside a single
+     * unsigned amount.
+     */
+    id: 'capital_one_360',
+    label: 'Capital One (360 checking/savings)',
+    requires: ['Transaction Date', 'Transaction Description', 'Transaction Type', 'Transaction Amount'],
+    dateColumn: 'Transaction Date',
+    descriptionColumns: ['Transaction Description'],
+    amount: {
+      kind: 'typed',
+      column: 'Transaction Amount',
+      typeColumn: 'Transaction Type',
+      debitValue: 'Debit',
+    },
   },
   {
     id: 'chase',

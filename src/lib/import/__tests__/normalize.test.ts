@@ -177,3 +177,63 @@ describe('rows that cannot be read are reported, never dropped', () => {
     expect(result.problems[0].line).toBe(3);
   });
 });
+
+describe("Capital One's 360 export, which states direction in its own column", () => {
+  const HEADERS =
+    'Account Number,Transaction Description,Transaction Date,Transaction Type,Transaction Amount,Balance';
+
+  const read = (body: string) => {
+    const profile = profileById('capital_one_360')!;
+    const table = toTable(`${HEADERS}\n${body}`);
+    return normalizeRows(table.rows, profile, usd);
+  };
+
+  it('is recognised by its own column names', () => {
+    const ids = matchingProfiles(HEADERS.split(',')).map((p) => p.id);
+    expect(ids).toContain('capital_one_360');
+    // The card export needs Debit/Credit columns this file does not have.
+    expect(ids).not.toContain('capital_one');
+  });
+
+  it('reads Debit as money out and Credit as money in', () => {
+    const result = read(
+      '5848,Zelle money sent to DENYS TSINYK,07/15/26,Debit,2166.66,7264.67\n' +
+        '5848,Deposit from NVIDIA CORP PAYROLL,07/15/26,Credit,2549.22,9431.33',
+    );
+    expect(result.problems).toEqual([]);
+    expect(result.rows.map((r) => r.amount)).toEqual([-216666n, 254922n]);
+  });
+
+  /*
+   * The magnitude column is unsigned, so the type column is the only thing
+   * separating a rent payment from a deposit of the same size. A row that has
+   * lost it must be reported, never guessed at.
+   */
+  it('refuses a row with no transaction type rather than assuming a direction', () => {
+    const result = read('5848,MYSTERY,07/15/26,,2166.66,0');
+    expect(result.rows).toEqual([]);
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0].reason).toMatch(/direction/i);
+  });
+
+  it('refuses a row with no amount', () => {
+    const result = read('5848,MYSTERY,07/15/26,Debit,,0');
+    expect(result.rows).toEqual([]);
+    expect(result.problems).toHaveLength(1);
+  });
+
+  it('ignores a sign already present in the magnitude', () => {
+    // Whatever the file writes, the type column decides.
+    const result = read('5848,ODD,07/15/26,Debit,-50.00,0\n5848,ODD,07/15/26,Credit,-50.00,0');
+    expect(result.rows.map((r) => r.amount)).toEqual([-5000n, 5000n]);
+  });
+
+  it('reads two-digit years as month-first from an unambiguous file', () => {
+    // 09/26/24 can only be month-first: there is no 26th month.
+    const result = read(
+      '5848,A,09/26/24,Credit,17,0\n5848,B,07/15/26,Debit,2166.66,0',
+    );
+    expect(result.dateOrderAmbiguous).toBe(false);
+    expect(result.rows.map((r) => r.date)).toEqual(['2024-09-26', '2026-07-15']);
+  });
+});

@@ -25,7 +25,8 @@
     "key:rotate": "tsx scripts/rotate-key.mts",
     "backup": "tsx scripts/backup.mts",
     "deploy:data": "tsx scripts/deploy-data.mts",
-    "push:test": "tsx scripts/push-test.mts"
+    "push:test": "tsx scripts/push-test.mts",
+    "import:csv": "tsx --tsconfig tsconfig.scripts.json scripts/import-csv.mts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",
