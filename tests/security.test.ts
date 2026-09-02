@@ -157,3 +157,26 @@ describe('the security headers stay in place', () => {
     expect(middleware).toContain("frame-ancestors 'none'");
   });
 });
+
+describe('importing a module must not read the environment', () => {
+  /**
+   * Next evaluates every route module while collecting page data at build
+   * time. A client created at module scope made importing the database a side
+   * effect that validated the environment, so a build without DATABASE_URL
+   * failed with a runtime message — true at request time, nonsense at build
+   * time.
+   */
+  it('the database client connects lazily, not at import', () => {
+    const source = read(join(SRC, 'db/index.ts'));
+
+    // No top-level statement may call env() or construct the client.
+    const topLevel = source
+      .split('\n')
+      .filter((line) => /^(const|let|var)\s/.test(line) || /^if\s*\(/.test(line));
+
+    for (const line of topLevel) {
+      expect(line, 'db/index.ts reads the environment at import').not.toMatch(/env\(\)/);
+      expect(line, 'db/index.ts connects at import').not.toMatch(/postgres\(|drizzle\(/);
+    }
+  });
+});
