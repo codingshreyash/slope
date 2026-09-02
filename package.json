@@ -24,7 +24,8 @@
     "push:keys": "tsx scripts/vapid-keys.mts",
     "key:rotate": "tsx scripts/rotate-key.mts",
     "backup": "tsx scripts/backup.mts",
-    "deploy:data": "tsx scripts/deploy-data.mts"
+    "deploy:data": "tsx scripts/deploy-data.mts",
+    "push:test": "tsx scripts/push-test.mts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",

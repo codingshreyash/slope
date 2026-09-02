@@ -36,7 +36,20 @@ export function EnablePush({ publicKey }: { publicKey: string | null }) {
       try {
         const registration = await navigator.serviceWorker.ready;
         const existing = await registration.pushManager.getSubscription();
-        if (!cancelled && existing) setState('on');
+        if (cancelled || !existing) return;
+
+        /*
+         * The browser holding a subscription does not mean Slope stored it.
+         * If the POST below ever failed — a locked session, a dropped
+         * connection — the device stays subscribed locally and unknown to the
+         * server, and nothing will ever arrive. Reporting "on" from the
+         * browser's state alone is the one answer here that can be confidently
+         * wrong, so the server has to confirm it every time.
+         */
+        const stored = await store(existing);
+        if (cancelled) return;
+        setState(stored ? 'on' : 'idle');
+        if (!stored) setMessage('This device is not registered with Slope yet. Tap to retry.');
       } catch {
         // No registration yet; the button will create one.
       }
@@ -72,12 +85,7 @@ export function EnablePush({ publicKey }: { publicKey: string | null }) {
         applicationServerKey: urlBase64ToUint8Array(publicKey as string),
       });
 
-      const response = await fetch('/api/push/subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(subscription.toJSON()),
-      });
-      if (!response.ok) throw new Error('Slope could not store this device.');
+      if (!(await store(subscription))) throw new Error('Slope could not store this device.');
 
       setState('on');
     } catch (error) {
@@ -118,6 +126,20 @@ export function EnablePush({ publicKey }: { publicKey: string | null }) {
       {message && <p className="mt-2 text-label text-negative">{message}</p>}
     </div>
   );
+}
+
+/** Hand a subscription to the server. True only if it is now stored. */
+async function store(subscription: PushSubscription): Promise<boolean> {
+  try {
+    const response = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(subscription.toJSON()),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 /**
