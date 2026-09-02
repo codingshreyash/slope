@@ -6,10 +6,14 @@ infrastructure, with their own Plaid credentials.
 
 Slope is read-only. It cannot move money, and it is not built to.
 
-**Status: Phase 3 complete.** Link institutions, see net worth with a trajectory
-chart and range selector, browse and categorize transactions with rules, and see
-investment holdings. Sync is manual and idempotent, with a daily cron for
-snapshots. Cash flow (Phase 4) and investment returns (Phase 5) are next.
+**Status: Phases 0–9 complete.** Net worth with a trajectory chart, cash flow
+with categories and rules, portfolio with contribution-adjusted return maths,
+subscription detection, CSV statement import, notifications, and a hardening
+pass with a written threat model.
+
+517 tests. See [tasks/todo.md](tasks/todo.md) for what each phase actually
+delivered — including what it deliberately refuses to compute — and
+[docs/threat-model.md](docs/threat-model.md) for the security review.
 
 See [tasks/todo.md](tasks/todo.md) for the plan, [tasks/spec.md](tasks/spec.md)
 for the product specification, and
@@ -107,6 +111,19 @@ no-op — that property is what `tests/plaid-sync.test.ts` exists to defend.
 | `pnpm db:generate` | Generate a migration from schema changes |
 | `pnpm db:migrate` | Apply migrations |
 | `pnpm db:test` | Create and migrate the test database (run automatically by `pnpm test`) |
+
+### Operations
+
+| Command | What it does |
+|---|---|
+| `pnpm backup` | Write a timestamped dump |
+| `pnpm backup --verify` | Dump, restore into a scratch database, compare every table |
+| `pnpm key:rotate` | Re-encrypt Plaid tokens under a new key, atomically |
+| `pnpm key:rotate --dry-run` | Prove every token opens, change nothing |
+| `pnpm push:keys` | Generate a VAPID keypair for Web Push |
+
+Losing `SLOPE_ENCRYPTION_KEY` means re-linking every institution. It is not
+recoverable from a backup — the dump holds ciphertext, and that is the point.
 
 ### The daily job
 
