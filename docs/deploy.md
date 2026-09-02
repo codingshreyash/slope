@@ -104,6 +104,28 @@ Register `https://your-app.vercel.app/accounts` in the Plaid dashboard under
 Developers → API, then set `PLAID_REDIRECT_URI` to the same value. This is now
 possible for the first time; localhost could never satisfy it.
 
+## Signing in after a move
+
+A passkey is bound to the domain it was created on. Copy the database to a new
+host — or put Slope behind a custom domain — and the owner arrives with a
+credential that cannot work there, on a deployment that already holds real
+balances.
+
+Slope treats that as adoption, not first-run setup. `/setup` asks for
+`SLOPE_CLAIM_SECRET` and attaches the new passkey to the owner who already
+exists; it never creates a second user, because every account and transaction
+belongs to the first one. Set the variable before the deployment is reachable:
+
+```
+node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))" \
+  | vercel env add SLOPE_CLAIM_SECRET production --sensitive
+```
+
+Without it, that path is refused outright. An empty deployment has nothing to
+protect and still claims in one tap.
+
+Credentials from the old domain are left alone and keep working there.
+
 ## Known limits of this deployment
 
 - **Rate limiting is in-process.** Vercel may run several instances, in which

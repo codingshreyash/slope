@@ -98,3 +98,24 @@ connection string.
   new key and none under the old.
 - **Losing the key** means re-linking every institution. It is not recoverable
   from a backup, by design.
+
+## Claiming a deployment that already holds data
+
+A passkey only authenticates on the domain it was made on, so a database
+restored onto a new host has an owner nobody can sign in as. Slope must let
+that owner register again or the deployment is permanently locked.
+
+That window is the exposure: the data is real and no credential gates it, so
+whoever reaches `/setup` first would own the balances. `SLOPE_CLAIM_SECRET`
+closes it — knowledge of a server-side value stands in for the passkey that
+cannot work yet. It is compared with a timing-safe equality check and is
+required only when a user row already exists; a genuinely empty deployment has
+nothing to protect.
+
+Registering this way attaches to the existing owner. It never creates a second
+user, and it ignores any name the caller supplies, so a claim cannot rename the
+owner or split the data.
+
+Residual risk: anyone holding `SLOPE_CLAIM_SECRET` can register a passkey on a
+new domain. It is a deployment secret of the same standing as
+`SLOPE_ENCRYPTION_KEY` and is stored the same way.
