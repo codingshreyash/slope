@@ -19,6 +19,9 @@ import { config } from 'dotenv';
 config({ path: '.env.local', quiet: true });
 
 import { execFile } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import postgres from 'postgres';
 
@@ -63,14 +66,32 @@ async function main() {
     console.log(`  ${(dump.length / 1024).toFixed(0)} kB`);
 
     console.log('Restoring into the target…');
-    // psql runs from the container so no local client is needed; the target
-    // URL is passed through the environment, never the command line, so it
-    // cannot appear in a process listing.
-    await run(
-      'docker',
-      ['exec', '-i', '-e', 'PGURL', 'slope-db', 'sh', '-c', 'psql -q -v ON_ERROR_STOP=1 "$PGURL"'],
-      { env: { ...process.env, PGURL: target as string }, maxBuffer: 512 * 1024 * 1024, input: dump } as never,
-    );
+    /*
+     * The dump goes to a temp file and is redirected in by the shell.
+     * `execFile` has no stdin option — passing one silently waits forever,
+     * which is exactly how this hung the first time.
+     *
+     * psql runs inside the container so no local client is needed, and the
+     * target URL travels in the environment rather than the command line, so
+     * it never appears in a process listing.
+     */
+    const scratch = mkdtempSync(join(tmpdir(), 'slope-deploy-'));
+    const dumpFile = join(scratch, 'dump.sql');
+    try {
+      writeFileSync(dumpFile, dump, { mode: 0o600 });
+      await run(
+        'bash',
+        [
+          '-c',
+          'docker exec -i -e PGURL slope-db psql -q -v ON_ERROR_STOP=1 "$PGURL" < "$1"',
+          'bash',
+          dumpFile,
+        ],
+        { env: { ...process.env, PGURL: target as string }, maxBuffer: 512 * 1024 * 1024 },
+      );
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
 
     const tables = await remote<{ tablename: string }[]>`
       select tablename from pg_tables where schemaname = 'public' order by tablename
