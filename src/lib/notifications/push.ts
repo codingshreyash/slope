@@ -81,11 +81,41 @@ export async function sendPush(payload: PushPayload): Promise<{ sent: number; fa
   return { sent, failed };
 }
 
+/**
+ * Push services Slope will talk to.
+ *
+ * The endpoint arrives from the browser, so it is attacker-influenced input
+ * that the server then requests — a server-side request forgery surface. An
+ * `https://` check alone would still permit an internal host. Restricting to
+ * the real push services means a registered endpoint can only ever reach
+ * Apple, Google, Mozilla or Microsoft.
+ */
+const ALLOWED_PUSH_HOSTS = [
+  /^[a-z0-9-]+\.push\.apple\.com$/,
+  /^fcm\.googleapis\.com$/,
+  /^updates\.push\.services\.mozilla\.com$/,
+  /^[a-z0-9-]+\.notify\.windows\.com$/,
+];
+
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  return ALLOWED_PUSH_HOSTS.some((pattern) => pattern.test(url.hostname));
+}
+
 export async function registerPushSubscription(input: {
   endpoint: string;
   p256dh: string;
   auth: string;
 }): Promise<void> {
+  if (!isAllowedPushEndpoint(input.endpoint)) {
+    throw new Error('That push endpoint is not a recognised push service.');
+  }
   await db
     .insert(pushSubscriptions)
     .values(input)

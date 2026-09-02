@@ -26,14 +26,14 @@ export async function POST(request: Request) {
     if (!endpoint || !p256dh || !auth) {
       return NextResponse.json({ error: 'Incomplete subscription.' }, { status: 400 });
     }
-    // Only a real push service endpoint, never an arbitrary URL.
-    if (!/^https:\/\//.test(endpoint)) {
-      return NextResponse.json({ error: 'Endpoint must be https.' }, { status: 400 });
-    }
-
+    // registerPushSubscription enforces the host allowlist; an unrecognised
+    // endpoint is a bad request, not a server error.
     await registerPushSubscription({ endpoint, p256dh, auth });
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('push service')) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return NextResponse.json({ error: 'Could not register.' }, { status: 500 });
   }
 }

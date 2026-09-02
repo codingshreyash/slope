@@ -21,7 +21,9 @@
     "plaid:check": "tsx scripts/plaid-setup.mts --check",
     "db:test": "tsx scripts/test-db.mts",
     "pretest": "tsx scripts/test-db.mts",
-    "push:keys": "tsx scripts/vapid-keys.mts"
+    "push:keys": "tsx scripts/vapid-keys.mts",
+    "key:rotate": "tsx scripts/rotate-key.mts",
+    "backup": "tsx scripts/backup.mts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",

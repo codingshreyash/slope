@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
 import { Inter } from 'next/font/google';
 import { ServiceWorker } from '@/components/ServiceWorker';
 import './globals.css';
@@ -44,10 +45,14 @@ export const viewport: Viewport = {
   maximumScale: 5,
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // The middleware mints a per-request nonce; reading it here is what lets
+  // Next tag its own bootstrap scripts so the CSP can refuse everything else.
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
+
   return (
     <html lang="en" className={inter.variable}>
-      <body className="min-h-dvh bg-bg text-text antialiased">
+      <body className="min-h-dvh bg-bg text-text antialiased" nonce={nonce}>
         {children}
         <ServiceWorker />
       </body>
