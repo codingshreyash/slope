@@ -50,6 +50,14 @@ const schema = z.object({
   PLAID_REDIRECT_URI: z.string().url('PLAID_REDIRECT_URI must be an absolute URL').optional(),
 
   CRON_SECRET: z.string().min(16, 'CRON_SECRET must be at least 16 characters').optional(),
+
+  /*
+   * Web Push (Phase 8). Optional: without them Slope still records
+   * notifications and shows them in the app, it just cannot deliver one to a
+   * device. Generate with `pnpm push:keys`.
+   */
+  SLOPE_VAPID_PUBLIC_KEY: z.string().optional(),
+  SLOPE_VAPID_PRIVATE_KEY: z.string().optional(),
 });
 
 export type Env = z.infer<typeof schema>;

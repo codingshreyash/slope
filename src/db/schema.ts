@@ -559,3 +559,55 @@ export const imports = pgTable('imports', {
 });
 
 export type Import = typeof imports.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Phase 8 — Notifications.
+// ---------------------------------------------------------------------------
+
+/**
+ * A notification Slope decided was worth sending.
+ *
+ * `dedupeKey` is unique and carries the whole anti-repeat policy: a price
+ * change keyed on both prices, a trajectory warning keyed on the month, a
+ * weekly summary keyed on the ISO week. Re-running evaluation as often as one
+ * likes cannot produce the same notification twice.
+ */
+export const notifications = pgTable('notifications', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  type: text('type').notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  dedupeKey: text('dedupe_key').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  readAt: timestamp('read_at', { withTimezone: true }),
+  /** Set once a push was actually delivered, so failures are visible. */
+  pushedAt: timestamp('pushed_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('notifications_dedupe_key').on(t.dedupeKey),
+  index('notifications_created_idx').on(t.createdAt),
+]);
+
+/** Each category is independently switchable (spec §13). */
+export const notificationPreferences = pgTable('notification_preferences', {
+  type: text('type').primaryKey(),
+  enabled: boolean('enabled').notNull().default(true),
+});
+
+/**
+ * A browser push endpoint.
+ *
+ * Stored per device, because the same person installs the PWA on more than one.
+ * The keys here are the browser's own public material — they encrypt to that
+ * endpoint and grant nothing else.
+ */
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  endpoint: text('endpoint').notNull(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastFailureAt: timestamp('last_failure_at', { withTimezone: true }),
+}, (t) => [uniqueIndex('push_subscriptions_endpoint_key').on(t.endpoint)]);
+
+export type Notification = typeof notifications.$inferSelect;
+export type NotificationPreference = typeof notificationPreferences.$inferSelect;

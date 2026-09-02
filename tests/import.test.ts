@@ -11,7 +11,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, imports, institutions, plaidItems, transactions } from '@/db/schema';
-import { applyImport, readStaged, stageImport, summarize } from '@/lib/import/service';
+import { applyImport, stageImport, summarize } from '@/lib/import/service';
 import { sealAccessToken } from '@/lib/plaid/token';
 import { closeDatabase, resetDatabase } from './helpers/db';
 

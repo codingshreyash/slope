@@ -59,8 +59,15 @@ export async function detectSubscriptions(): Promise<DetectionSummary> {
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
 
-  await db.delete(subscriptions);
-
+  /*
+   * Upsert on the merchant key rather than wiping the table.
+   *
+   * Ids have to survive a re-run: anything that refers to a subscription —
+   * a notification saying it is new, a future user annotation — would
+   * otherwise be orphaned every night, and every subscription would look
+   * newly discovered forever.
+   */
+  const seen: string[] = [];
   const summary: DetectionSummary = { detected: 0, lapsed: 0, considered: groups.size };
 
   for (const [key, groupRows] of groups) {
@@ -80,31 +87,46 @@ export async function detectSubscriptions(): Promise<DetectionSummary> {
     const overdueBy = daysBetween(recurrence.lastCharge, today) - recurrence.intervalDays;
     const status = overdueBy > recurrence.intervalDays ? 'lapsed' : 'active';
 
-    const [inserted] = await db
+    const values = {
+      merchant: groupRows[0].merchantName ?? groupRows[0].description,
+      normalizedMerchant: key,
+      cadence: recurrence.cadence,
+      expectedAmount: recurrence.expectedAmount,
+      currency: groupRows[0].currency,
+      intervalDays: recurrence.intervalDays,
+      nextExpectedDate: status === 'active' ? next : null,
+      firstCharge: recurrence.firstCharge,
+      lastCharge: recurrence.lastCharge,
+      status,
+      previousAmount: change?.from ?? null,
+      priceChangedAt: change?.date ?? null,
+      categoryId: groupRows[0].categoryId,
+      updatedAt: new Date(),
+    };
+
+    const [row] = await db
       .insert(subscriptions)
-      .values({
-        merchant: groupRows[0].merchantName ?? groupRows[0].description,
-        normalizedMerchant: key,
-        cadence: recurrence.cadence,
-        expectedAmount: recurrence.expectedAmount,
-        currency: groupRows[0].currency,
-        intervalDays: recurrence.intervalDays,
-        nextExpectedDate: status === 'active' ? next : null,
-        firstCharge: recurrence.firstCharge,
-        lastCharge: recurrence.lastCharge,
-        status,
-        previousAmount: change?.from ?? null,
-        priceChangedAt: change?.date ?? null,
-        categoryId: groupRows[0].categoryId,
-      })
+      .values(values)
+      .onConflictDoUpdate({ target: subscriptions.normalizedMerchant, set: values })
       .returning();
 
+    seen.push(row.id);
+
+    await db.delete(subscriptionCharges).where(eq(subscriptionCharges.subscriptionId, row.id));
     await db.insert(subscriptionCharges).values(
-      groupRows.map((r) => ({ subscriptionId: inserted.id, transactionId: r.id })),
+      groupRows.map((r) => ({ subscriptionId: row.id, transactionId: r.id })),
     );
 
     summary.detected += 1;
     if (status === 'lapsed') summary.lapsed += 1;
+  }
+
+  // A pattern that no longer holds should stop being claimed — cancelling a
+  // service must remove it, not leave it asserted forever.
+  const stale = await db.select({ id: subscriptions.id }).from(subscriptions);
+  const keep = new Set(seen);
+  for (const row of stale) {
+    if (!keep.has(row.id)) await db.delete(subscriptions).where(eq(subscriptions.id, row.id));
   }
 
   return summary;

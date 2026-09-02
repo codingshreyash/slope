@@ -4,6 +4,7 @@ import { env } from '@/lib/env';
 import { syncAndClassify } from '@/lib/plaid/sync';
 import { pruneExpiredSessions } from '@/lib/auth/session';
 import { refreshBenchmark } from '@/lib/portfolio/benchmark';
+import { evaluateNotifications } from '@/lib/notifications/service';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -37,6 +38,8 @@ export async function POST(request: Request) {
     // Non-fatal: stored levels still answer every question about a past
     // period, so a benchmark outage costs freshness and nothing else.
     const benchmark = await refreshBenchmark();
+    // Last, so it judges fully classified and fully detected state.
+    const notified = await evaluateNotifications();
 
     // Counts only — never balances, merchants or account names (spec §18).
     return NextResponse.json({
@@ -52,6 +55,7 @@ export async function POST(request: Request) {
       benchmarkOk: benchmark.ok,
       subscriptions: subscriptions.detected,
       subscriptionsConsidered: subscriptions.considered,
+      notificationsCreated: notified.created,
     });
   } catch (error) {
     console.error('[cron] daily job failed:', error instanceof Error ? error.name : 'unknown');

@@ -39,6 +39,7 @@ export async function resetDatabase(): Promise<void> {
     sessions, webauthn_challenges, webauthn_credentials, users,
     transaction_splits, account_snapshots, categorization_rules, categories,
     investment_cash_flows, benchmark_prices, subscription_charges, subscriptions, imports,
+    notifications, notification_preferences, push_subscriptions,
     transactions, investment_holdings, securities, accounts, plaid_items, institutions
   RESTART IDENTITY CASCADE`;
 }

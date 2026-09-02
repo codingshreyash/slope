@@ -8,7 +8,8 @@ const SECTIONS = [
   { href: '/subscriptions', label: 'Subscriptions', hint: 'Recurring services and price changes', ready: true },
   { href: '/settings/rules', label: 'Rules', hint: 'Automatic categorization', ready: true },
   { href: '/import', label: 'Import', hint: 'Add history from a CSV statement', ready: true },
-  { href: '/settings', label: 'Settings', hint: 'Notifications, passkeys', ready: false },
+  { href: '/notifications', label: 'Notifications', hint: 'What Slope will tell you', ready: true },
+  { href: '/settings', label: 'Settings', hint: 'Passkeys and deployment', ready: false },
 ] as const;
 
 export default function MorePage() {

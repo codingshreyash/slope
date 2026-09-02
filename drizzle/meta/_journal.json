@@ -43,6 +43,13 @@
       "when": 1788354290741,
       "tag": "0005_boring_tenebrous",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1788355515607,
+      "tag": "0006_fine_morlun",
+      "breakpoints": true
     }
   ]
 }
