@@ -42,6 +42,16 @@ describe('fromDecimal', () => {
     expect(fromDecimal('2.344', 'USD').minor).toBe(234n);
   });
 
+  it('rounds high-precision values rather than rejecting them', () => {
+    // Fidelity reports computed market values to seven decimal places. An
+    // earlier digit cap rejected these and took the entire sync down with it.
+    expect(fromDecimal('1273.8599796', 'USD').minor).toBe(127386n);
+    expect(fromDecimal('25365.1659132', 'USD').minor).toBe(2536517n);
+    expect(fromDecimal('4499.9754046', 'USD').minor).toBe(449998n);
+    expect(fromDecimal('0.0000001', 'USD').minor).toBe(0n);
+    expect(fromDecimal('-1967.7801416', 'USD').minor).toBe(-196778n);
+  });
+
   it('respects currency exponents', () => {
     expect(fromDecimal('1234', 'JPY').minor).toBe(1234n);
     expect(fromDecimal('1234.6', 'JPY').minor).toBe(1235n);
@@ -62,7 +72,6 @@ describe('fromDecimal', () => {
   it('refuses input that is not a money value', () => {
     expect(() => fromDecimal('abc', 'USD')).toThrow(MoneyParseError);
     expect(() => fromDecimal('', 'USD')).toThrow(MoneyParseError);
-    expect(() => fromDecimal('1.2345678', 'USD')).toThrow(MoneyParseError);
     expect(() => fromDecimal('1e5', 'USD')).toThrow(MoneyParseError);
     expect(() => fromDecimal('1.2.3', 'USD')).toThrow(MoneyParseError);
   });

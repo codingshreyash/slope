@@ -51,6 +51,11 @@ export interface SyncResult {
   /** Products this Item does not offer. Not an error, just absence. */
   skipped: string[];
   warnings: string[];
+  /**
+   * Set when this Item could not be synced at all. Other Items still sync:
+   * one institution having a bad day must not blind the owner to the rest.
+   */
+  failed?: string;
 }
 
 /**
@@ -119,11 +124,62 @@ export async function syncAndClassify(
   return { results, classification, snapshots };
 }
 
+/**
+ * Sync every Item, isolating failures.
+ *
+ * An error in one institution used to abort the whole loop, so a single
+ * unparseable holding at one brokerage left every other account stale — with
+ * a generic "something went wrong" and no way to tell which. Each Item now
+ * reports its own outcome.
+ */
 export async function syncAllItems(): Promise<SyncResult[]> {
   const items = await db.select().from(plaidItems);
   const results: SyncResult[] = [];
-  for (const item of items) results.push(await syncItem(item));
+
+  for (const item of items) {
+    try {
+      results.push(await syncItem(item));
+    } catch (error) {
+      const [institution] = await db
+        .select()
+        .from(institutions)
+        .where(eq(institutions.id, item.institutionId))
+        .limit(1);
+
+      results.push({
+        itemId: item.id,
+        institutionName: institution?.name ?? 'Unknown institution',
+        accountsSynced: 0,
+        transactionsAdded: 0,
+        transactionsUpdated: 0,
+        transactionsRemoved: 0,
+        holdingsSynced: 0,
+        skipped: [],
+        warnings: [],
+        failed: describeFailure(error),
+      });
+    }
+  }
+
   return results;
+}
+
+/**
+ * A failure description safe to show the owner.
+ *
+ * PlaidError and Slope's own money errors describe the shape of the problem
+ * and are worth reading. Anything else could carry a query or a payload, so it
+ * is reduced to its type (spec §18, Principle 4).
+ */
+function describeFailure(error: unknown): string {
+  if (error instanceof PlaidError) return error.displayMessage ?? error.message;
+  if (
+    error instanceof Error &&
+    ['MoneyParseError', 'CurrencyUnknownError', 'EncryptionError'].includes(error.name)
+  ) {
+    return error.message;
+  }
+  return error instanceof Error ? `Unexpected ${error.name}.` : 'Unexpected failure.';
 }
 
 export async function syncItemById(plaidItemId: string): Promise<SyncResult> {
@@ -180,9 +236,13 @@ export async function syncItem(item: PlaidItem): Promise<SyncResult> {
       result.skipped.push('transactions');
     } else if (error instanceof PlaidError && error.isNotReady) {
       result.warnings.push('Plaid is still preparing transactions. Sync again shortly.');
-    } else {
+    } else if (error instanceof PlaidError) {
       await recordItemError(item.id, error);
       throw error;
+    } else {
+      // A data problem in one product should not cost the owner the others.
+      // Surfaced, never swallowed.
+      result.warnings.push(`Transactions failed: ${describeFailure(error)}`);
     }
   }
 
@@ -193,9 +253,11 @@ export async function syncItem(item: PlaidItem): Promise<SyncResult> {
       result.skipped.push('investments');
     } else if (error instanceof PlaidError && error.isNotReady) {
       result.warnings.push('Plaid is still preparing holdings. Sync again shortly.');
-    } else {
+    } else if (error instanceof PlaidError) {
       await recordItemError(item.id, error);
       throw error;
+    } else {
+      result.warnings.push(`Holdings failed: ${describeFailure(error)}`);
     }
   }
 

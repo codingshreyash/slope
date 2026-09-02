@@ -12,6 +12,7 @@ interface SyncResult {
   holdingsSynced: number;
   skipped: string[];
   warnings: string[];
+  failed?: string;
 }
 
 /**
@@ -45,6 +46,7 @@ export function SyncButton({ plaidItemId }: { plaidItemId?: string }) {
       setSummary(
         results
           .map((r) => {
+            if (r.failed) return `${r.institutionName}: could not sync — ${r.failed}`;
             const parts = [
               `${r.accountsSynced} account${r.accountsSynced === 1 ? '' : 's'}`,
               `${r.transactionsAdded} new`,

@@ -84,8 +84,12 @@ export function zero(currency: string): Money {
  * amounts as JSON numbers; `String(12.34)` round-trips exactly for any value
  * a JSON parser produced, so this is safe — but a string is always preferred).
  *
- * Extra precision beyond the currency exponent is rounded half-away-from-zero.
- * Rounding more than 6 fractional digits is refused: that is not a money value.
+ * Extra precision beyond the currency exponent is rounded half-away-from-zero,
+ * however many digits arrive. Brokerages legitimately report a computed market
+ * value to seven or more places (Fidelity sends 1273.8599796), and rounding
+ * that to the cent is well defined. An earlier version capped the fractional
+ * digits as a sanity check; the cap caught no real mistakes and rejected real
+ * money, which failed a whole sync rather than the one value.
  */
 export function fromDecimal(value: string | number, currency: string): Money {
   const cur = normalizeCurrency(currency);
@@ -102,12 +106,6 @@ export function fromDecimal(value: string | number, currency: string): Money {
   const sign = match[1] === '-' ? -1n : 1n;
   const intPart = match[2] === '' ? '0' : match[2];
   const fracPart = match[3] ?? '';
-
-  if (fracPart.length > 6) {
-    throw new MoneyParseError(
-      `${raw} has ${fracPart.length} fractional digits; that is not a money value.`,
-    );
-  }
 
   const exp = exponentOf(cur);
   const kept = fracPart.slice(0, exp).padEnd(exp, '0');

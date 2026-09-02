@@ -563,7 +563,10 @@ describe('errors', () => {
       'login required',
     );
 
-    await expect(syncAllItems()).rejects.toThrow(PlaidError);
+    // The failure is reported on the result rather than thrown, so one broken
+    // institution cannot stop the others from syncing.
+    const [result] = await syncAllItems();
+    expect(result.failed).toBe('Please reconnect your account.');
 
     const [item] = await db.select().from(plaidItems);
     expect(item.status).toBe('reconnect_required');
@@ -571,11 +574,49 @@ describe('errors', () => {
     expect(item.lastSuccessfulSync).toBeNull();
   });
 
+  it('keeps syncing other institutions when one fails', async () => {
+    // The bug this guards: an error in one Item aborted the whole loop, so a
+    // single bad holding at one brokerage left every other account stale.
+    await link();
+    fake.balancesError = new PlaidError('ITEM_LOGIN_REQUIRED', 'ITEM_ERROR', null, 'login required');
+
+    fake.itemId = 'item_second';
+    fake.institutionId = 'ins_second';
+    fake.institutionName = 'Second Bank';
+    await link();
+    fake.balancesError = null;
+
+    const results = await syncAllItems();
+    expect(results).toHaveLength(2);
+    expect(results.filter((r) => r.failed)).toHaveLength(0);
+  });
+
+  it('reports a data problem as a warning without losing the rest of the sync', async () => {
+    // A holding Slope cannot parse must not cost the owner their balances and
+    // transactions — but it must still be visible, never swallowed.
+    fake.accounts = [checking, brokerage];
+    fake.pages = [page({ added: [txn({ transaction_id: 't1' })] })];
+    fake.securities = [vti];
+    fake.holdings = [{ ...holdingOf('sec_vti', 40, 11657.2), iso_currency_code: null, unofficial_currency_code: null }];
+
+    await link();
+    const [result] = await syncAllItems();
+
+    expect(result.failed).toBeUndefined();
+    expect(result.accountsSynced).toBe(2);
+    expect(result.transactionsAdded).toBe(1);
+    expect(result.warnings.join(' ')).toMatch(/Holdings failed/i);
+
+    const [item] = await db.select().from(plaidItems);
+    expect(item.status).toBe('active');
+  });
+
   it('marks the item revoked when the connection is gone', async () => {
     await link();
     fake.balancesError = new PlaidError('ITEM_NOT_FOUND', 'ITEM_ERROR', null, 'gone');
 
-    await expect(syncAllItems()).rejects.toThrow(PlaidError);
+    const [result] = await syncAllItems();
+    expect(result.failed).toBeDefined();
 
     const [item] = await db.select().from(plaidItems);
     expect(item.status).toBe('revoked');
@@ -584,7 +625,7 @@ describe('errors', () => {
   it('clears the error once reconnected', async () => {
     await link();
     fake.balancesError = new PlaidError('ITEM_LOGIN_REQUIRED', 'ITEM_ERROR', null, 'login required');
-    await expect(syncAllItems()).rejects.toThrow();
+    expect((await syncAllItems())[0].failed).toBeDefined();
 
     fake.balancesError = null;
     await link(); // Link update mode re-issues the token.
