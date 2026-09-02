@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { format, type Money } from '@/lib/money';
 
 export interface MonthBar {
@@ -18,10 +18,17 @@ export interface MonthBar {
  * across months — the whole point is seeing the gap, and two independently
  * scaled bars would show a gap that is not there.
  *
- * No axis, grid or legend (spec §20). The month initials are the one label
- * kept: without them the bars cannot be located in time, which is different
- * from decoration. Exact figures appear on selection rather than crowding the
- * chart, the same bargain the net-worth scrubber makes.
+ * No axis, grid or legend (spec §20). Month names are the one label kept:
+ * without them the bars cannot be located in time, which is different from
+ * decoration. They are written in full — "Sep", not "S", because June, July
+ * and January share an initial and a chart nobody can read is not minimal, it
+ * is broken. Exact figures appear on selection rather than crowding the chart,
+ * the same bargain the net-worth scrubber makes.
+ *
+ * Names need room, so a month column has a floor width and grows to fill when
+ * there are few. Past the point where they all fit the row scrolls — wide
+ * content scrolling in its own container is the house pattern, and it keeps
+ * every label legible at two years of history instead of thinning them out.
  *
  * A month Slope holds only part of is drawn faded and never silently compared:
  * a June that starts on the 8th is a short month, not a frugal one.
@@ -34,6 +41,14 @@ export function IncomeSpendingBars({
   currency: string;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // Open on the present. Scrolling starts at the oldest month otherwise, which
+  // is the least interesting end of a two-year row.
+  useEffect(() => {
+    const node = scroller.current;
+    if (node) node.scrollLeft = node.scrollWidth;
+  }, [months.length]);
 
   /*
    * Sorted here rather than trusted from the caller. The cash-flow view hands
@@ -79,7 +94,10 @@ export function IncomeSpendingBars({
         />
       </div>
 
-      <div className="mt-5 flex h-28 items-end gap-1.5">
+      <div
+        ref={scroller}
+        className="-mx-1 mt-5 flex snap-x gap-1.5 overflow-x-auto px-1 pb-1"
+      >
         {ordered.map((m, i) => {
           const active = (selected ?? ordered.length - 1) === i;
           /*
@@ -95,7 +113,7 @@ export function IncomeSpendingBars({
               onClick={() => setSelected(i)}
               aria-label={`${monthLabel(m.month)}: income ${format(money(m.income))}, spent ${format(money(m.spending))}`}
               aria-pressed={active}
-              className="group flex h-full flex-1 flex-col justify-end gap-1"
+              className="group flex h-28 min-w-9 flex-1 snap-end flex-col justify-end gap-1.5"
             >
               <span className="flex h-full items-end justify-center gap-[3px]">
                 <span
@@ -108,11 +126,11 @@ export function IncomeSpendingBars({
                 />
               </span>
               <span
-                className={`text-center text-[0.625rem] leading-none ${
+                className={`text-center text-[0.6875rem] leading-none tracking-tight ${
                   active ? 'text-text-secondary' : 'text-text-muted'
                 }`}
               >
-                {monthInitial(m.month)}
+                {monthShort(m.month)}
               </span>
             </button>
           );
@@ -154,9 +172,9 @@ function monthLabel(month: string): string {
   });
 }
 
-function monthInitial(month: string): string {
+function monthShort(month: string): string {
   return new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', {
-    month: 'narrow',
+    month: 'short',
     timeZone: 'UTC',
   });
 }
