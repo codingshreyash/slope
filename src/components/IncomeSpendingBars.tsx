@@ -25,10 +25,11 @@ export interface MonthBar {
  * is broken. Exact figures appear on selection rather than crowding the chart,
  * the same bargain the net-worth scrubber makes.
  *
- * Names need room, so a month column has a floor width and grows to fill when
- * there are few. Past the point where they all fit the row scrolls — wide
- * content scrolling in its own container is the house pattern, and it keeps
- * every label legible at two years of history instead of thinning them out.
+ * Six months are in view at once, whatever the history holds. Six is the
+ * span the rest of Cash Flow already reasons in — it is what "typical month"
+ * is the median of — and it is about as much as a phone can show before the
+ * bars stop being comparable by eye. Older months are not discarded, only
+ * scrolled to; the row opens on the present.
  *
  * A month Slope holds only part of is drawn faded and never silently compared:
  * a June that starts on the 8th is a short month, not a frugal one.
@@ -113,16 +114,16 @@ export function IncomeSpendingBars({
               onClick={() => setSelected(i)}
               aria-label={`${monthLabel(m.month)}: income ${format(money(m.income))}, spent ${format(money(m.spending))}`}
               aria-pressed={active}
-              className="group flex h-28 min-w-9 flex-1 snap-end flex-col justify-end gap-1.5"
+              className="group flex h-28 shrink-0 grow-0 basis-[calc((100%-5*0.375rem)/6)] snap-end flex-col justify-end gap-1.5"
             >
               <span className="flex h-full items-end justify-center gap-[3px]">
                 <span
                   style={{ height: `${height(m.income)}%` }}
-                  className={`w-full max-w-2.5 rounded-[2px] bg-brand transition-opacity ${opacity}`}
+                  className={`w-full max-w-3 rounded-[2px] bg-brand transition-opacity ${opacity}`}
                 />
                 <span
                   style={{ height: `${height(m.spending)}%` }}
-                  className={`w-full max-w-2.5 rounded-[2px] bg-text-muted transition-opacity ${opacity}`}
+                  className={`w-full max-w-3 rounded-[2px] bg-text-muted transition-opacity ${opacity}`}
                 />
               </span>
               <span
@@ -147,6 +148,7 @@ export function IncomeSpendingBars({
           Spent
         </span>
         {ordered.some((m) => !m.complete) && <span>Faded months are partial.</span>}
+        {ordered.length > 6 && <span>Scroll back for {ordered.length - 6} more.</span>}
       </p>
     </section>
   );
