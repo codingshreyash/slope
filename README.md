@@ -83,9 +83,13 @@ To re-check credentials later without retyping them:
 pnpm plaid:check
 ```
 
-Slope requests only the `transactions` and `investments` products. It has no
-access to payment initiation, transfers, or account and routing numbers, and it
-cannot move money.
+Slope requests `transactions` as its only required product and takes
+`investments` where the institution offers them. It has no access to payment
+initiation, transfers, or account and routing numbers, and it cannot move money.
+
+Requiring both would be a mistake: Plaid Link hides any institution missing a
+required product, so an ordinary bank with no brokerage arm becomes impossible
+to connect.
 
 Then go to **More → Accounts → Connect account**. After linking, **Sync** pulls
 fresh balances, incremental transactions, and holdings. Running it twice is a

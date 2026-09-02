@@ -22,8 +22,26 @@ const BASE_URL = {
   production: 'https://production.plaid.com',
 } as const;
 
-/** Slope is read-only. This list is the whole of what it may ask for. */
-export const PLAID_PRODUCTS = ['transactions', 'investments'] as const;
+/**
+ * Slope is read-only. These two lists are the whole of what it may ask for.
+ *
+ * The split matters. Plaid Link hides any institution that does not support
+ * every REQUIRED product, so listing `investments` as required silently makes
+ * Slope unable to connect ordinary banks — Capital One supports transactions
+ * but not investments, and Link reports that as "connectivity not supported
+ * between Capital One and Slope", which reads like a Plaid problem and is not.
+ *
+ * Transactions are the floor: without them there is no cash flow and no
+ * balance history. Investments are taken when the institution offers them.
+ */
+export const PLAID_REQUIRED_PRODUCTS = ['transactions'] as const;
+export const PLAID_OPTIONAL_PRODUCTS = ['investments'] as const;
+
+/** Everything Slope may ever hold, for the read-only audit in the README. */
+export const PLAID_PRODUCTS = [
+  ...PLAID_REQUIRED_PRODUCTS,
+  ...PLAID_OPTIONAL_PRODUCTS,
+] as const;
 
 export class PlaidError extends Error {
   constructor(
@@ -247,7 +265,10 @@ export async function createLinkToken(opts: {
               ? { update: { account_selection_enabled: true } }
               : {}),
           }
-        : { products: PLAID_PRODUCTS }),
+        : {
+            products: PLAID_REQUIRED_PRODUCTS,
+            optional_products: PLAID_OPTIONAL_PRODUCTS,
+          }),
       ...(opts.redirectUri ? { redirect_uri: opts.redirectUri } : {}),
     },
     z.object({ link_token: z.string() }),
