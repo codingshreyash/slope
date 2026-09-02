@@ -157,7 +157,7 @@ export async function finishRegistration(response: RegistrationResponseJSON, lab
   return { userId: pending.userId, credentialId: credential.id };
 }
 
-export async function beginAuthentication() {
+export async function beginAuthentication({ discoverable = false } = {}) {
   /*
    * Name the credentials registered for this domain.
    *
@@ -173,10 +173,18 @@ export async function beginAuthentication() {
    * limited. Falling back to an empty list keeps a device whose credential is
    * not in the database able to offer whatever it holds.
    */
-  const registered = await db
-    .select({ id: webauthnCredentials.id, transports: webauthnCredentials.transports })
-    .from(webauthnCredentials)
-    .where(eq(webauthnCredentials.rpId, env().SLOPE_RP_ID));
+  /*
+   * `discoverable` is the way back in. Naming credentials is an optimisation,
+   * and an optimisation that can lock the owner out is not one — if the
+   * authenticator holds a passkey Slope has not recorded, or the recorded
+   * transports are wrong, an empty list lets the device offer whatever it has.
+   */
+  const registered = discoverable
+    ? []
+    : await db
+        .select({ id: webauthnCredentials.id, transports: webauthnCredentials.transports })
+        .from(webauthnCredentials)
+        .where(eq(webauthnCredentials.rpId, env().SLOPE_RP_ID));
 
   const options = await generateAuthenticationOptions({
     rpID: env().SLOPE_RP_ID,

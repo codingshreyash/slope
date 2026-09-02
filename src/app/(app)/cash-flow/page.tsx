@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Amount } from '@/components/Amount';
+import { IncomeSpendingBars } from '@/components/IncomeSpendingBars';
 import { Placeholder, ScreenHeading } from '@/components/Placeholder';
 import { getCashFlow } from '@/lib/cashflow/service';
 import { format } from '@/lib/money';
@@ -93,6 +94,28 @@ export default async function CashFlowPage() {
           </div>
         </dl>
       </section>
+
+      {/*
+        The last two years at most: further back the bars are too thin to read
+        on a phone, and older months answer a different question than "where is
+        this going".
+      */}
+      <div className="mt-4">
+        <IncomeSpendingBars
+          currency={view.currency}
+          months={[...view.history, ...(view.current ? [view.current] : [])]
+            .filter((m, i, all) => all.findIndex((o) => o.month === m.month) === i)
+            .sort((a, b) => a.month.localeCompare(b.month))
+            .slice(-24)
+            .map((m) => ({
+              month: m.month,
+              income: m.income.minor.toString(),
+              spending: m.spending.minor.toString(),
+              net: m.net.minor.toString(),
+              complete: view.complete.includes(m.month),
+            }))}
+        />
+      </div>
 
       {(view.projection.status === 'unavailable' || view.baseline.status === 'unavailable') && (
         <section className="mt-4 rounded-xl border border-border bg-card px-5 py-4">

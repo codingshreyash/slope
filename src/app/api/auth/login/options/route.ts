@@ -7,7 +7,10 @@ export async function POST(request: Request) {
   if (blocked) return blocked;
 
   try {
-    return NextResponse.json(await beginAuthentication());
+    const body = (await request.json().catch(() => ({}))) as { discoverable?: unknown };
+    return NextResponse.json(
+      await beginAuthentication({ discoverable: body.discoverable === true }),
+    );
   } catch (error) {
     return errorResponse(error);
   }
