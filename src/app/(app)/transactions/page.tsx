@@ -81,10 +81,11 @@ export default async function TransactionsPage({
       ) : (
         <ul className="overflow-hidden rounded-xl border border-border bg-card">
           {rows.map(({ txn, account, category }) => (
-            <li
-              key={txn.id}
-              className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 last:border-b-0"
-            >
+            <li key={txn.id} className="border-b border-border last:border-b-0">
+              <Link
+                href={`/transactions/${txn.id}`}
+                className="flex items-baseline justify-between gap-4 px-5 py-3 transition-colors active:bg-card-active"
+              >
               <span className="min-w-0">
                 <span className="block truncate text-body text-text">
                   {txn.merchantName ?? txn.originalDescription}
@@ -108,6 +109,7 @@ export default async function TransactionsPage({
                       : 'text-text'
                 }`}
               />
+              </Link>
             </li>
           ))}
         </ul>

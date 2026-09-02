@@ -6,7 +6,8 @@ const SECTIONS = [
   { href: '/accounts', label: 'Accounts', hint: 'Linked institutions and balances', ready: true },
   { href: '/transactions', label: 'Transactions', hint: 'Recent activity', ready: true },
   { href: '/subscriptions', label: 'Subscriptions', hint: 'Recurring services and price changes', ready: false },
-  { href: '/settings', label: 'Settings', hint: 'Rules, notifications, passkeys', ready: false },
+  { href: '/settings/rules', label: 'Rules', hint: 'Automatic categorization', ready: true },
+  { href: '/settings', label: 'Settings', hint: 'Notifications, passkeys', ready: false },
 ] as const;
 
 export default function MorePage() {

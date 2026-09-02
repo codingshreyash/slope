@@ -63,7 +63,23 @@ function isClientModule(file: string): boolean {
   return /^\s*['"]use client['"]/.test(head);
 }
 
-/** Every module reachable from `entry`, following only in-repo imports. */
+/**
+ * A `'use server'` module is a boundary, not a leak.
+ *
+ * Next replaces such an import with an RPC reference in the client bundle, so
+ * the server code behind it never ships. Traversal stops there — but the
+ * module is still checked for being a real server-action file, because that
+ * marker is the only thing making the import safe.
+ */
+function isServerActionModule(file: string): boolean {
+  const head = readFileSync(file, 'utf8').slice(0, 200);
+  return /^\s*['"]use server['"]/.test(head);
+}
+
+/**
+ * Every module reachable from `entry`, following only in-repo imports and
+ * stopping at server-action boundaries.
+ */
 function reachable(entry: string): Set<string> {
   const seen = new Set<string>();
   const queue = [entry];
@@ -71,6 +87,7 @@ function reachable(entry: string): Set<string> {
     const file = queue.pop()!;
     if (seen.has(file)) continue;
     seen.add(file);
+    if (file !== entry && isServerActionModule(file)) continue;
     for (const spec of importsOf(file)) {
       const target = resolveSpecifier(file, spec);
       if (target && !seen.has(target)) queue.push(target);
@@ -108,6 +125,25 @@ describe('client components cannot reach server secrets', () => {
   it('no client module imports server-only, which would fail at build time', () => {
     for (const file of clientModules) {
       expect(importsOf(file)).not.toContain('server-only');
+    }
+  });
+
+  it('every server module a client component imports is marked "use server"', () => {
+    // That marker is the entire reason the import is safe. Without it the
+    // module would be bundled for the browser, secrets and all.
+    for (const file of clientModules) {
+      for (const spec of importsOf(file)) {
+        const target = resolveSpecifier(file, spec);
+        if (!target || isClientModule(target)) continue;
+        const reachesServer = reachable(target).has(join(SRC, 'db/index.ts'));
+        if (reachesServer) {
+          expect(
+            isServerActionModule(target),
+            `${target.replace(`${SRC}/`, '')} reaches the database from a client component ` +
+              `but is not a "use server" module`,
+          ).toBe(true);
+        }
+      }
     }
   });
 });
