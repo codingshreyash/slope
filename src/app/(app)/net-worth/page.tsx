@@ -173,7 +173,7 @@ export default async function NetWorthPage({
           Liabilities are shown as the institution reports them — an amount owed — and
           subtracted once, here. Slope does not support manually entered assets.
         </p>
-        {result.hero.points.length < 2 && result.hero.limitingAccounts.length > 0 && (
+        {!result.hero.coversRange && result.hero.limitingAccounts.length > 0 && (
           <p>
             The net-worth line waits for every account, so it can only start where the
             shortest-tracked accounts do — currently{' '}
@@ -182,9 +182,9 @@ export default async function NetWorthPage({
             </span>
             . An investment balance cannot be reconstructed from transactions, because a market
             move is not a deposit and there is no record of what these were worth before Slope
-            first saw them. A statement import (Phase 7) is the only honest way to reach further
-            back. A section above may still show its own trajectory where all of its accounts
-            are known.
+            first saw them. Importing statements adds transactions, not balances, so it
+            lengthens Cash without moving this line. A section above may still show its own
+            trajectory where all of its accounts are known.
           </p>
         )}
       </div>

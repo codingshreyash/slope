@@ -61,7 +61,11 @@ export function matchTransfers(
   const byKey = new Map<string, MatchableTransaction[]>();
   for (const inflow of inflows) {
     const key = `${inflow.amount}:${inflow.currency}`;
-    byKey.set(key, [...(byKey.get(key) ?? []), inflow]);
+    {
+      const bucket = byKey.get(key);
+      if (bucket) bucket.push(inflow);
+      else byKey.set(key, [inflow]);
+    }
   }
 
   const used = new Set<string>();

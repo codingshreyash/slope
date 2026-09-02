@@ -138,7 +138,11 @@ export async function getCashFlow(): Promise<CashFlowView | null> {
     .innerJoin(categories, eq(categories.id, transactionSplits.categoryId));
   const detailByTransaction = new Map<string, typeof splitDetail>();
   for (const d of splitDetail) {
-    detailByTransaction.set(d.transactionId, [...(detailByTransaction.get(d.transactionId) ?? []), d]);
+    {
+      const bucket = detailByTransaction.get(d.transactionId);
+      if (bucket) bucket.push(d);
+      else detailByTransaction.set(d.transactionId, [d]);
+    }
   }
 
   for (const row of rows) {

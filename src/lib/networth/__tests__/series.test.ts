@@ -239,3 +239,27 @@ describe('ranges', () => {
     expect(rangeStart('YTD', '2026-12-31')).toBe('2026-01-01');
   });
 });
+
+describe('a range label must not outrun the history behind it', () => {
+  /*
+   * The production case: two observed days, and the hero read "YTD −$829.90".
+   * The arithmetic was right and the label was not — a one-day move presented
+   * as a year. Slope shows the dates it actually covered instead.
+   */
+  const today = '2026-09-02';
+
+  it('YTD is not covered by a series that starts in September', () => {
+    const start = rangeStart('YTD', today);
+    expect(start).toBe('2026-01-01');
+    expect('2026-09-01' <= (start as string)).toBe(false);
+  });
+
+  it('a range is covered when the history reaches its start', () => {
+    const start = rangeStart('1M', today) as string;
+    expect('2026-07-01' <= start).toBe(true);
+  });
+
+  it('ALL is always covered, having no start to fall short of', () => {
+    expect(rangeStart('ALL', today)).toBeNull();
+  });
+});

@@ -125,17 +125,28 @@ export async function getNetWorthSeries(
     .select({ accountId: transactions.accountId, date: transactions.date, amount: transactions.amount })
     .from(transactions);
 
+  /*
+   * Push into the existing array rather than rebuilding it.
+   *
+   * Spreading into a fresh array per row is O(n²): at a few hundred
+   * transactions nobody notices, and importing two years of history took this
+   * to roughly two million array copies on every render of Home and the
+   * net-worth page. The screen went from instant to visibly slow the moment
+   * the data got real.
+   */
   const txnsByAccount = new Map<string, { date: string; amount: bigint }[]>();
   for (const t of txns) {
-    txnsByAccount.set(t.accountId, [...(txnsByAccount.get(t.accountId) ?? []), t]);
+    const bucket = txnsByAccount.get(t.accountId);
+    if (bucket) bucket.push(t);
+    else txnsByAccount.set(t.accountId, [t]);
   }
 
   const snapshotsByAccount = new Map<string, { date: string; balance: bigint }[]>();
   for (const s of snapshots) {
-    snapshotsByAccount.set(s.accountId, [
-      ...(snapshotsByAccount.get(s.accountId) ?? []),
-      { date: s.date, balance: s.balance },
-    ]);
+    const entry = { date: s.date, balance: s.balance };
+    const bucket = snapshotsByAccount.get(s.accountId);
+    if (bucket) bucket.push(entry);
+    else snapshotsByAccount.set(s.accountId, [entry]);
   }
 
   const histories: AccountBalanceHistory[] = [];

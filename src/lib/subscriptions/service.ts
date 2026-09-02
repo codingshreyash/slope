@@ -56,7 +56,11 @@ export async function detectSubscriptions(): Promise<DetectionSummary> {
     if (!isEligibleCategory(row.slug, row.kind)) continue;
     const key = normalizeMerchant(row.merchantName, row.description);
     if (!key) continue;
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+    {
+      const bucket = groups.get(key);
+      if (bucket) bucket.push(row);
+      else groups.set(key, [row]);
+    }
   }
 
   /*

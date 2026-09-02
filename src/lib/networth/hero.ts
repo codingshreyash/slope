@@ -2,7 +2,7 @@ import 'server-only';
 import { format } from '@/lib/money';
 import type { HeroProps } from '@/components/NetWorthHero';
 import { getNetWorth, getNetWorthSeries } from './service';
-import { periodChange, RANGE_KEYS, type RangeKey } from './series';
+import { periodChange, rangeStart, RANGE_KEYS, type RangeKey } from './series';
 
 /**
  * Everything the hero needs, in one place, so Home and the Net Worth detail
@@ -29,6 +29,21 @@ export async function buildHero(
   const series = await getNetWorthSeries(range);
   const change = periodChange(series.points);
 
+  /*
+   * Does the line actually reach back as far as the label claims?
+   *
+   * Two points are enough to compute a change and not enough to earn the name
+   * "YTD". With only the last two days observed, the year-to-date figure was
+   * a one-day move wearing a year's label — the reader has no way to tell, and
+   * the number is not wrong so much as answering a different question than the
+   * one asked. Where the history falls short, the covered dates are shown
+   * instead of the range name.
+   */
+  const requestedStart = rangeStart(range, series.today);
+  const firstPoint = series.points[0]?.date ?? null;
+  const coversRange =
+    firstPoint !== null && (requestedStart === null || firstPoint <= requestedStart);
+
   return {
     hero: {
       netWorth: format(netWorth.netWorth),
@@ -44,7 +59,10 @@ export async function buildHero(
             timeZone: 'UTC',
           })
         : null,
-      limitingAccounts: series.points.length >= 2 ? [] : series.limitingAccounts,
+      coversRange,
+      coveredFrom: firstPoint,
+      coveredTo: series.points[series.points.length - 1]?.date ?? null,
+      limitingAccounts: coversRange ? [] : series.limitingAccounts,
       basePath,
       linkToDetail,
     },

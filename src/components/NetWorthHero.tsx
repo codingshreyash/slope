@@ -6,6 +6,16 @@ import { TrajectoryChart, type ChartPoint } from './TrajectoryChart';
 import { format } from '@/lib/money';
 import { RANGE_KEYS, type RangeKey } from '@/lib/networth/series';
 
+/** "Sep 1" — enough to show a two-day window is not a year. */
+function shortDate(date: string | null): string {
+  if (!date) return '';
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 export interface HeroProps {
   netWorth: string;
   currency: string;
@@ -15,6 +25,10 @@ export interface HeroProps {
   changeAbsolute: string | null;
   changeFraction: number | null;
   trackingSince: string | null;
+  /** False when the history is shorter than the range the label names. */
+  coversRange: boolean;
+  coveredFrom: string | null;
+  coveredTo: string | null;
   limitingAccounts: string[];
   /** Where the range selector links. Home and the detail page differ. */
   basePath: string;
@@ -81,7 +95,13 @@ export function NetWorthHero(props: HeroProps) {
             {props.changeFraction !== null &&
               ` (${(Math.abs(props.changeFraction) * 100).toFixed(1)}%)`}
           </span>{' '}
-          <span className="text-text-muted">{props.range === 'ALL' ? 'all time' : props.range}</span>
+          <span className="text-text-muted">
+            {props.coversRange
+              ? props.range === 'ALL'
+                ? 'all time'
+                : props.range
+              : `${shortDate(props.coveredFrom)}–${shortDate(props.coveredTo)}`}
+          </span>
         </p>
       ) : (
         <p className="mt-2 text-label text-text-muted">No change to show yet</p>

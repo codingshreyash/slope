@@ -41,7 +41,11 @@ export function monthlyTotals(
   const byMonth = new Map<MonthKey, DatedTransaction[]>();
   for (const txn of transactions) {
     const key = monthKeyOf(txn.date);
-    byMonth.set(key, [...(byMonth.get(key) ?? []), txn]);
+    {
+      const bucket = byMonth.get(key);
+      if (bucket) bucket.push(txn);
+      else byMonth.set(key, [txn]);
+    }
   }
 
   return [...byMonth.entries()]

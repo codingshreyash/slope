@@ -524,7 +524,11 @@ async function syncItemHoldings(plaidItemId: string, accessToken: string): Promi
         },
       });
 
-    touched.set(accountId, [...(touched.get(accountId) ?? []), securityId]);
+    {
+      const bucket = touched.get(accountId);
+      if (bucket) bucket.push(securityId);
+      else touched.set(accountId, [securityId]);
+    }
     count += 1;
   }
 

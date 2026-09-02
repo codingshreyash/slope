@@ -25,7 +25,11 @@ export default async function AccountsPage() {
   const allAccounts = await db.select().from(accounts).orderBy(asc(accounts.name));
   const byItem = new Map<string, typeof allAccounts>();
   for (const account of allAccounts) {
-    byItem.set(account.plaidItemId, [...(byItem.get(account.plaidItemId) ?? []), account]);
+    {
+      const bucket = byItem.get(account.plaidItemId);
+      if (bucket) bucket.push(account);
+      else byItem.set(account.plaidItemId, [account]);
+    }
   }
 
   return (
