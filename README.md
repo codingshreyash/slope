@@ -6,10 +6,10 @@ infrastructure, with their own Plaid credentials.
 
 Slope is read-only. It cannot move money, and it is not built to.
 
-**Status: Phase 1 (Plaid) code complete.** You can link an institution, see its
-accounts and balances, browse transactions, and see investment holdings. Sync is
-manual and idempotent. Net worth, categories, cash flow and returns are Phases 2
-onward.
+**Status: Phase 3 complete.** Link institutions, see net worth with a trajectory
+chart and range selector, browse and categorize transactions with rules, and see
+investment holdings. Sync is manual and idempotent, with a daily cron for
+snapshots. Cash flow (Phase 4) and investment returns (Phase 5) are next.
 
 See [tasks/todo.md](tasks/todo.md) for the plan, [tasks/spec.md](tasks/spec.md)
 for the product specification, and
@@ -107,6 +107,17 @@ no-op — that property is what `tests/plaid-sync.test.ts` exists to defend.
 | `pnpm db:generate` | Generate a migration from schema changes |
 | `pnpm db:migrate` | Apply migrations |
 | `pnpm db:test` | Create and migrate the test database (run automatically by `pnpm test`) |
+
+### The daily job
+
+`POST /api/cron/daily` with `Authorization: Bearer $CRON_SECRET` syncs every
+institution, records a balance snapshot per account, re-runs classification, and
+prunes expired sessions. `vercel.json` schedules it for 09:00 UTC.
+
+It matters more than it looks. An investment balance cannot be reconstructed
+from transactions — a market move is not a deposit — so its history is exactly
+the set of days Slope recorded it. A missed day is a permanent gap, because
+there is no honest way to fill it in afterwards.
 | `pnpm db:studio` | Drizzle Studio |
 | `pnpm icons` | Regenerate PNG app icons from the SVG sources |
 | `pnpm plaid:setup` | Prompt for Plaid credentials, verify them, write `.env.local` |
