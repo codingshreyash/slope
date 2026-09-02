@@ -24,6 +24,15 @@ async function main(): Promise<void> {
   } finally {
     await sql.end();
   }
+
+  // The system categories are part of the schema contract — every transaction
+  // points at one — so seeding belongs here rather than in application code
+  // that may or may not run.
+  const { seedCategories } = await import('@/lib/categories/seed');
+  const { sql: appSql } = await import('@/db');
+  await seedCategories();
+  await appSql.end();
+  console.log('categories seeded');
 }
 
 main().catch((error: unknown) => {

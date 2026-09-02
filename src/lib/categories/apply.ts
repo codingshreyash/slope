@@ -20,21 +20,11 @@ import { and, eq, inArray, isNotNull, ne, or } from 'drizzle-orm';
 import { db } from '@/db';
 import { categories, categorizationRules, transactions } from '@/db/schema';
 import { classify, type Rule } from './classify';
-import { SYSTEM_CATEGORIES, TRANSFER } from './taxonomy';
+import { seedCategories } from './seed';
+import { TRANSFER } from './taxonomy';
 import { matchTransfers } from '@/lib/transfers/match';
 
-/** Insert the system taxonomy. Safe to run on every boot. */
-export async function seedCategories(): Promise<void> {
-  for (const category of SYSTEM_CATEGORIES) {
-    await db
-      .insert(categories)
-      .values({ ...category, isSystem: true })
-      .onConflictDoUpdate({
-        target: categories.slug,
-        set: { name: category.name, kind: category.kind, sortOrder: category.sortOrder },
-      });
-  }
-}
+export { seedCategories };
 
 async function categoryIdBySlug(): Promise<Map<string, string>> {
   const rows = await db.select({ id: categories.id, slug: categories.slug }).from(categories);
@@ -168,6 +158,9 @@ export async function setManualCategory(
   transactionId: string,
   categorySlug: string,
 ): Promise<void> {
+  // The taxonomy is part of the schema contract, so guarantee it rather than
+  // assuming some earlier call happened to create it.
+  await seedCategories();
   const slugToId = await categoryIdBySlug();
   const categoryId = slugToId.get(categorySlug);
   if (!categoryId) throw new Error(`No such category: ${categorySlug}`);

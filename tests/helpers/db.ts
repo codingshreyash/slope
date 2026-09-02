@@ -29,8 +29,15 @@ async function assertTestDatabase(): Promise<void> {
  */
 export async function resetDatabase(): Promise<void> {
   await assertTestDatabase();
+  /*
+   * Every application table, deliberately. Adding a table to the schema and
+   * forgetting it here leaks rows between tests, and the resulting failures
+   * look like bugs in the code under test rather than in the harness — which
+   * is exactly what happened when the Phase 2 tables were first added.
+   */
   await sql`TRUNCATE TABLE
     sessions, webauthn_challenges, webauthn_credentials, users,
+    transaction_splits, account_snapshots, categorization_rules, categories,
     transactions, investment_holdings, securities, accounts, plaid_items, institutions
   RESTART IDENTITY CASCADE`;
 }

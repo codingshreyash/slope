@@ -1,0 +1,316 @@
+/**
+ * Classification against real Postgres.
+ *
+ * The pure logic is tested in src/lib; this covers what only the database can
+ * show: that re-running is idempotent, that a resync does not undo the owner's
+ * own corrections, and that transfer state from a previous run is cleared
+ * rather than left to rot.
+ */
+
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { db } from '@/db';
+import {
+  accounts,
+  categories,
+  categorizationRules,
+  institutions,
+  plaidItems,
+  transactions,
+} from '@/db/schema';
+import {
+  applyClassification,
+  seedCategories,
+  setExcluded,
+  setManualCategory,
+} from '@/lib/categories/apply';
+import { sealAccessToken } from '@/lib/plaid/token';
+import { closeDatabase, resetDatabase } from './helpers/db';
+
+async function makeAccounts(): Promise<{ checking: string; savings: string }> {
+  const [institution] = await db
+    .insert(institutions)
+    .values({ plaidInstitutionId: 'ins_test', name: 'Test Bank' })
+    .returning();
+  const [item] = await db
+    .insert(plaidItems)
+    .values({
+      institutionId: institution.id,
+      providerItemId: 'item_test',
+      accessToken: sealAccessToken('access-test-token'),
+    })
+    .returning();
+
+  const rows = await db
+    .insert(accounts)
+    .values([
+      {
+        plaidItemId: item.id,
+        providerAccountId: 'acc_checking',
+        name: 'Checking',
+        type: 'depository',
+        currency: 'USD',
+        currentBalance: 100000n,
+      },
+      {
+        plaidItemId: item.id,
+        providerAccountId: 'acc_savings',
+        name: 'Savings',
+        type: 'depository',
+        currency: 'USD',
+        currentBalance: 500000n,
+      },
+    ])
+    .returning();
+
+  return { checking: rows[0].id, savings: rows[1].id };
+}
+
+let n = 0;
+async function addTransaction(o: {
+  accountId: string;
+  amount: bigint;
+  date?: string;
+  description?: string;
+  merchantName?: string | null;
+  primary?: string | null;
+  detailed?: string | null;
+}) {
+  const [row] = await db
+    .insert(transactions)
+    .values({
+      accountId: o.accountId,
+      providerTransactionId: `txn_${++n}`,
+      merchantName: o.merchantName ?? null,
+      originalDescription: o.description ?? 'VISA DDA PUR AP 494300 NTH ST CAFE',
+      amount: o.amount,
+      currency: 'USD',
+      date: o.date ?? '2026-03-14',
+      providerCategoryPrimary: o.primary ?? 'OTHER',
+      providerCategoryDetailed: o.detailed ?? 'OTHER_OTHER',
+    })
+    .returning();
+  return row.id;
+}
+
+async function slugOf(transactionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ slug: categories.slug })
+    .from(transactions)
+    .leftJoin(categories, eq(categories.id, transactions.categoryId))
+    .where(eq(transactions.id, transactionId));
+  return row?.slug ?? null;
+}
+
+beforeEach(resetDatabase);
+afterAll(closeDatabase);
+
+describe('seeding', () => {
+  it('creates the system taxonomy and is safe to re-run', async () => {
+    await seedCategories();
+    const first = await db.select().from(categories);
+    await seedCategories();
+    const second = await db.select().from(categories);
+
+    expect(first.length).toBeGreaterThan(0);
+    expect(second).toHaveLength(first.length);
+    expect(second.map((c) => c.slug)).toContain('uncategorized');
+  });
+});
+
+describe('classification is idempotent', () => {
+  it('produces identical rows when run twice', async () => {
+    const { checking } = await makeAccounts();
+    await addTransaction({ accountId: checking, amount: -1209n, primary: 'FOOD_AND_DRINK' });
+    await addTransaction({ accountId: checking, amount: -4195n, primary: 'GENERAL_MERCHANDISE' });
+    await addTransaction({ accountId: checking, amount: 70000n });
+
+    const first = await applyClassification();
+    const after1 = await db.select().from(transactions).orderBy(transactions.providerTransactionId);
+
+    const second = await applyClassification();
+    const after2 = await db.select().from(transactions).orderBy(transactions.providerTransactionId);
+
+    expect(second).toEqual(first);
+    expect(after2.map((r) => [r.categoryId, r.categorySource, r.transferPairId])).toEqual(
+      after1.map((r) => [r.categoryId, r.categorySource, r.transferPairId]),
+    );
+  });
+
+  it('reports what it did', async () => {
+    const { checking } = await makeAccounts();
+    await addTransaction({ accountId: checking, amount: -1209n, primary: 'FOOD_AND_DRINK' });
+    await addTransaction({ accountId: checking, amount: 70000n });
+
+    const summary = await applyClassification();
+    expect(summary.categorized).toBe(2);
+    expect(summary.uncategorized).toBe(1);
+  });
+});
+
+describe('a manual category is never overwritten', () => {
+  it('survives re-classification', async () => {
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: -1209n });
+    await applyClassification();
+    expect(await slugOf(id)).toBe('uncategorized');
+
+    await setManualCategory(id, 'dining');
+    await applyClassification();
+
+    expect(await slugOf(id)).toBe('dining');
+  });
+
+  it('survives even when a rule says otherwise', async () => {
+    // A resync quietly undoing the owner's correction is how an app stops
+    // being trusted.
+    const { checking } = await makeAccounts();
+    await seedCategories();
+    const [shopping] = await db
+      .select()
+      .from(categories)
+      .where(eq(categories.slug, 'shopping'));
+
+    const id = await addTransaction({ accountId: checking, amount: -1209n });
+    await db.insert(categorizationRules).values({
+      matcherType: 'description_contains',
+      matcherValue: 'cafe',
+      categoryId: shopping.id,
+      priority: 10,
+    });
+
+    await setManualCategory(id, 'dining');
+    await applyClassification();
+
+    expect(await slugOf(id)).toBe('dining');
+  });
+
+  it('survives a Plaid resync overwriting the row', async () => {
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: -1209n });
+    await setManualCategory(id, 'groceries');
+
+    // Exactly what sync does on a re-delivered transaction.
+    await db
+      .update(transactions)
+      .set({
+        merchantName: 'Updated Merchant',
+        amount: -1300n,
+        providerCategoryPrimary: 'GENERAL_MERCHANDISE',
+        updatedAt: new Date(),
+      })
+      .where(eq(transactions.id, id));
+
+    await applyClassification();
+    expect(await slugOf(id)).toBe('groceries');
+  });
+});
+
+describe('rules apply to history, not just new rows', () => {
+  it('reclassifies existing transactions when a rule is added', async () => {
+    const { checking } = await makeAccounts();
+    for (let i = 0; i < 5; i++) {
+      await addTransaction({
+        accountId: checking,
+        amount: -1140n,
+        description: 'VISA DDA PUR AP 494300 NVIDIANTHSTCAFE * SANTA CLARA',
+      });
+    }
+    await applyClassification();
+    expect((await applyClassification()).uncategorized).toBe(5);
+
+    await seedCategories();
+    const [dining] = await db.select().from(categories).where(eq(categories.slug, 'dining'));
+    await db.insert(categorizationRules).values({
+      matcherType: 'description_contains',
+      matcherValue: 'cafe',
+      categoryId: dining.id,
+      priority: 100,
+    });
+
+    const summary = await applyClassification();
+    expect(summary.byRule).toBe(5);
+    expect(summary.uncategorized).toBe(0);
+  });
+});
+
+describe('transfer matching against the database', () => {
+  it('pairs two legs and marks both as transfers', async () => {
+    const { checking, savings } = await makeAccounts();
+    const out = await addTransaction({ accountId: checking, amount: -100000n, date: '2026-03-14' });
+    const inn = await addTransaction({ accountId: savings, amount: 100000n, date: '2026-03-14' });
+
+    const summary = await applyClassification();
+    expect(summary.transferPairs).toBe(1);
+    expect(await slugOf(out)).toBe('transfer');
+    expect(await slugOf(inn)).toBe('transfer');
+
+    const rows = await db.select().from(transactions);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(byId.get(out)?.transferPairId).toBe(inn);
+    expect(byId.get(inn)?.transferPairId).toBe(out);
+  });
+
+  it('clears a stale pair when one leg disappears', async () => {
+    const { checking, savings } = await makeAccounts();
+    const out = await addTransaction({ accountId: checking, amount: -100000n });
+    const inn = await addTransaction({ accountId: savings, amount: 100000n });
+    await applyClassification();
+
+    await db.delete(transactions).where(eq(transactions.id, inn));
+    const summary = await applyClassification();
+
+    expect(summary.transferPairs).toBe(0);
+    const [row] = await db.select().from(transactions).where(eq(transactions.id, out));
+    expect(row.transferPairId).toBeNull();
+    expect(await slugOf(out)).not.toBe('transfer');
+  });
+
+  it('does not reclassify a manually categorized leg', async () => {
+    const { checking, savings } = await makeAccounts();
+    const out = await addTransaction({ accountId: checking, amount: -100000n });
+    await addTransaction({ accountId: savings, amount: 100000n });
+
+    await setManualCategory(out, 'shopping');
+    await applyClassification();
+
+    expect(await slugOf(out)).toBe('shopping');
+  });
+
+  it('leaves a single unpaired leg out of the transfer category', async () => {
+    // The real case here: money arriving from an account Slope cannot see.
+    // It is not proven to be a transfer, so it is not called one.
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: 6186n });
+
+    const summary = await applyClassification();
+    expect(summary.transferPairs).toBe(0);
+    expect(await slugOf(id)).toBe('uncategorized');
+  });
+});
+
+describe('exclusions', () => {
+  it('are the owner’s alone and survive re-classification', async () => {
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: -5000n });
+    await applyClassification();
+
+    await setExcluded(id, true);
+    await applyClassification();
+
+    const [row] = await db.select().from(transactions).where(eq(transactions.id, id));
+    expect(row.excludedFromSpending).toBe(true);
+    // Still present in history — excluded means "not in the total", not "gone".
+    expect(await db.select().from(transactions)).toHaveLength(1);
+  });
+
+  it('can be turned back off', async () => {
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({ accountId: checking, amount: -5000n });
+    await setExcluded(id, true);
+    await setExcluded(id, false);
+
+    const [row] = await db.select().from(transactions).where(eq(transactions.id, id));
+    expect(row.excludedFromSpending).toBe(false);
+  });
+});

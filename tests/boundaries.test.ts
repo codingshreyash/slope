@@ -157,3 +157,23 @@ describe('the service worker cannot cache financial responses', () => {
     expect(source.match(/cache\.put\(/g) ?? []).toHaveLength(1);
   });
 });
+
+describe('the test harness truncates every table', () => {
+  const harness = readFileSync(resolve('tests/helpers/db.ts'), 'utf8');
+  const schema = readFileSync(join(SRC, 'db/schema.ts'), 'utf8');
+
+  /**
+   * A table in the schema but not in resetDatabase leaks rows between tests.
+   * The failures that produces look like bugs in the code under test, so this
+   * guard turns a confusing debugging session into a clear one.
+   */
+  const tables = [...schema.matchAll(/pgTable\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
+
+  it('found the tables, so this test is not vacuous', () => {
+    expect(tables.length).toBeGreaterThan(5);
+  });
+
+  it.each(tables)('truncates %s', (table) => {
+    expect(harness).toContain(table);
+  });
+});
