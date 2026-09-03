@@ -3,6 +3,7 @@ import {
   netWorthSeries,
   periodChange,
   rangeStart,
+  selectableRanges,
   type AccountBalanceHistory,
 } from '../series';
 import { CurrencyMismatchError } from '@/lib/money';
@@ -261,5 +262,40 @@ describe('a range label must not outrun the history behind it', () => {
 
   it('ALL is always covered, having no start to fall short of', () => {
     expect(rangeStart('ALL', today)).toBeNull();
+  });
+});
+
+describe('only ranges that change the picture are offered', () => {
+  const today = '2026-09-03';
+
+  it('offers nothing but ALL when there are three days of history', () => {
+    // The production case: every button drew the same two points, and the
+    // reader had no way to know pressing them could not work.
+    expect(selectableRanges('2026-09-01', today)).toEqual(['ALL']);
+  });
+
+  it('offers 1M once a month has accumulated, but not 3M', () => {
+    expect(selectableRanges('2026-07-20', today)).toEqual(['1M', 'ALL']);
+  });
+
+  it('offers everything with two years behind it', () => {
+    expect(selectableRanges('2024-09-03', today)).toEqual([
+      '1M',
+      '3M',
+      '6M',
+      'YTD',
+      '1Y',
+      'ALL',
+    ]);
+  });
+
+  it('offers only ALL when there is no history at all', () => {
+    expect(selectableRanges(null, today)).toEqual(['ALL']);
+  });
+
+  it('excludes a range starting exactly on the first observed day', () => {
+    // That range holds the whole history, so it is ALL under another name.
+    const start = rangeStart('1M', today) as string;
+    expect(selectableRanges(start, today)).toEqual(['ALL']);
   });
 });

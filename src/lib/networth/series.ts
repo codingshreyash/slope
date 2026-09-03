@@ -155,6 +155,28 @@ export type RangeKey = '1M' | '3M' | '6M' | 'YTD' | '1Y' | 'ALL';
 
 export const RANGE_KEYS: readonly RangeKey[] = ['1M', '3M', '6M', 'YTD', '1Y', 'ALL'];
 
+/**
+ * Ranges that render something different from ALL.
+ *
+ * A range whose start falls on or before the earliest observable day clips to
+ * the whole history, so it draws exactly what ALL draws. With three days
+ * recorded that was true of every one: six buttons, one picture, and nothing
+ * telling the reader that pressing them could not work.
+ *
+ * They come back on their own as history accumulates, so this needs no
+ * revisiting — 1M becomes real a month after the first snapshot.
+ */
+export function selectableRanges(
+  validFrom: FinancialDate | null,
+  today: FinancialDate,
+): RangeKey[] {
+  return RANGE_KEYS.filter((key) => {
+    if (key === 'ALL') return true;
+    const start = rangeStart(key, today);
+    return start !== null && validFrom !== null && start > validFrom;
+  });
+}
+
 /** Start date for a range, relative to today. ALL is unbounded. */
 export function rangeStart(range: RangeKey, today: FinancialDate): FinancialDate | null {
   switch (range) {

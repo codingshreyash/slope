@@ -5,7 +5,7 @@ import { accountSnapshots, accounts, institutions, investmentCashFlows, investme
 import { env } from '@/lib/env';
 import { todayInTimeZone, type FinancialDate } from '@/lib/dates';
 import { sum, zero, type Money } from '@/lib/money';
-import { rangeStart, type RangeKey } from '@/lib/networth/series';
+import { rangeStart, selectableRanges, type RangeKey } from '@/lib/networth/series';
 import { getBenchmarkPrices, SP500 } from './benchmark';
 import { priceReturn, timeWeightedReturn, type TwrResult, type Valuation } from './twr';
 import { investmentReturn, xirr, type XirrResult } from './xirr';
@@ -66,6 +66,12 @@ export interface PortfolioView {
   benchmark: { label: string; rate: number } | { label: string; unavailable: string };
   /** Why a return cannot be shown, when it cannot. */
   returnBlocked: string | null;
+  /**
+   * Ranges that render something different from ALL. Same reasoning as the
+   * net-worth hero: a portfolio with three recorded valuations draws the same
+   * picture for every button, and offering all of them says otherwise.
+   */
+  selectableRanges: RangeKey[];
 }
 
 export async function getPortfolio(range: RangeKey): Promise<PortfolioView | null> {
@@ -297,6 +303,10 @@ export async function getPortfolio(range: RangeKey): Promise<PortfolioView | nul
         ? { label: 'S&P 500', rate: benchmarkReturn.rate }
         : { label: 'S&P 500', unavailable: benchmarkReturn.reason },
     returnBlocked,
+    // The earliest complete valuation is what bounds every range here.
+    selectableRanges: selectableRanges(valuations[0]?.date ?? null, today).filter(
+      (k) => k !== '6M',
+    ),
   };
 }
 

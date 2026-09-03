@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { TrajectoryChart, type ChartPoint } from './TrajectoryChart';
 import { format } from '@/lib/money';
-import { RANGE_KEYS, type RangeKey } from '@/lib/networth/series';
+import type { RangeKey } from '@/lib/networth/series';
 
 /** "Sep 1" — enough to show a two-day window is not a year. */
 function shortDate(date: string | null): string {
@@ -21,6 +21,12 @@ export interface HeroProps {
   currency: string;
   points: ChartPoint[];
   range: RangeKey;
+  /** Ranges that render something different from ALL. */
+  selectableRanges: RangeKey[];
+  /** When a second range becomes offerable, if only one is now. */
+  rangesFrom: string | null;
+  /** Days between the first and last drawn point. */
+  spanDays: number;
   /** Absolute change in minor units, or null when there is nothing to compare. */
   changeAbsolute: string | null;
   changeFraction: number | null;
@@ -102,11 +108,16 @@ export function NetWorthHero(props: HeroProps) {
               ` (${rising ? '+' : '−'}${(Math.abs(props.changeFraction) * 100).toFixed(1)}%)`}
           </span>{' '}
           <span className="text-text-muted">
-            {props.coversRange
-              ? props.range === 'ALL'
+            {/*
+              Under about a month, the dates say more than the range's name.
+              "all time" over three days is technically true and tells the
+              reader nothing about what they are looking at.
+            */}
+            {props.spanDays < 35 || !props.coversRange
+              ? `${shortDate(props.coveredFrom)}–${shortDate(props.coveredTo)}`
+              : props.range === 'ALL'
                 ? 'all time'
-                : props.range
-              : `${shortDate(props.coveredFrom)}–${shortDate(props.coveredTo)}`}
+                : props.range}
           </span>
         </p>
       ) : (
@@ -136,8 +147,9 @@ export function NetWorthHero(props: HeroProps) {
         )}
       </div>
 
+      {props.selectableRanges.length > 1 && (
       <nav className="mt-4 flex gap-1" aria-label="Time range">
-        {RANGE_KEYS.map((key) => (
+        {props.selectableRanges.map((key) => (
           <Link
             key={key}
             href={`${props.basePath}?range=${key}`}
@@ -152,9 +164,13 @@ export function NetWorthHero(props: HeroProps) {
           </Link>
         ))}
       </nav>
+      )}
 
       {props.trackingSince && (
-        <p className="mt-3 text-label text-text-muted">Tracking since {props.trackingSince}</p>
+        <p className="mt-3 text-label text-text-muted">
+          Tracking since {props.trackingSince}
+          {props.rangesFrom && ` · time ranges from ${props.rangesFrom}`}
+        </p>
       )}
     </section>
   );

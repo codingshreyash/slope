@@ -3,7 +3,6 @@ import { Amount } from '@/components/Amount';
 import { Placeholder, ScreenHeading } from '@/components/Placeholder';
 import { getPortfolio } from '@/lib/portfolio/service';
 import { parseRange } from '@/lib/networth/hero';
-import { RANGE_KEYS } from '@/lib/networth/series';
 import { format } from '@/lib/money';
 
 export const dynamic = 'force-dynamic';
@@ -78,8 +77,9 @@ export default async function PortfolioPage({
           </div>
         </dl>
 
+        {view.selectableRanges.length > 1 && (
         <nav className="mt-4 flex gap-1" aria-label="Time range">
-          {RANGE_KEYS.filter((k) => k !== '6M').map((key) => (
+          {view.selectableRanges.map((key) => (
             <Link
               key={key}
               href={`/portfolio?range=${key}`}
@@ -94,6 +94,7 @@ export default async function PortfolioPage({
             </Link>
           ))}
         </nav>
+        )}
       </section>
 
       {view.returnBlocked && (
