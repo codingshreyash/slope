@@ -10,8 +10,10 @@ export interface ChartPoint {
 }
 
 const WIDTH = 320;
-const HEIGHT = 96;
-const PAD_Y = 6;
+const PAD_Y = 8;
+
+const DAY_MS = 86_400_000;
+const dayIndex = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
 
 /**
  * The trajectory line (spec §21).
@@ -20,20 +22,31 @@ const PAD_Y = 6;
  * the number above it. Touching it reveals the date and value at that point,
  * which is the only labelling it needs.
  *
- * Drawn in a fixed viewBox and scaled by CSS, so the geometry is resolution
- * independent and there is no resize observer to get wrong.
+ * Time is the x axis, not the point index. Plotted by index, three days the
+ * daily job missed vanished: the line ran straight across them and the rest
+ * of the chart was stretched to fill the space. Here a missing day is a break
+ * in the line, because Slope does not know what happened in it.
+ *
+ * The faint horizontal rule is the period's opening value, so whether the line
+ * finished above or below where it started reads without any axis.
  */
 export function TrajectoryChart({
   points,
   currency,
   onScrub,
+  height = 112,
+  label = 'Net worth',
 }: {
   points: ChartPoint[];
   currency: string;
   onScrub?: (point: ChartPoint | null) => void;
+  /** CSS pixels. The drawing scales to it. */
+  height?: number;
+  label?: string;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const HEIGHT = height;
 
   const geometry = useMemo(() => {
     const values = points.map((p) => BigInt(p.value));
@@ -48,21 +61,24 @@ export function TrajectoryChart({
       const t = Number(value - min) / Number(span);
       return HEIGHT - PAD_Y - t * (HEIGHT - PAD_Y * 2);
     };
-    const toX = (index: number) =>
-      points.length === 1 ? WIDTH / 2 : (index / (points.length - 1)) * WIDTH;
 
-    return {
-      coords: points.map((p, i) => ({ x: toX(i), y: toY(BigInt(p.value)) })),
-      toX,
-    };
-  }, [points]);
+    const first = points.length > 0 ? dayIndex(points[0].date) : 0;
+    const last = points.length > 0 ? dayIndex(points[points.length - 1].date) : 0;
+    const days = Math.max(last - first, 1);
+    const toX = (date: string) =>
+      points.length === 1 ? WIDTH / 2 : ((dayIndex(date) - first) / days) * WIDTH;
 
-  const path = useMemo(() => {
-    if (geometry.coords.length === 0) return '';
-    return geometry.coords
-      .map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(2)},${c.y.toFixed(2)}`)
-      .join(' ');
-  }, [geometry]);
+    const coords = points.map((p) => ({ x: toX(p.date), y: toY(BigInt(p.value)) }));
+
+    // Start a new segment wherever a day is missing.
+    let d = '';
+    points.forEach((p, i) => {
+      const gap = i > 0 && dayIndex(p.date) - dayIndex(points[i - 1].date) > 1;
+      d += `${i === 0 || gap ? 'M' : 'L'}${coords[i].x.toFixed(2)},${coords[i].y.toFixed(2)} `;
+    });
+
+    return { coords, path: d.trim(), baseline: coords[0]?.y ?? HEIGHT / 2 };
+  }, [points, HEIGHT]);
 
   const handlePointer = useCallback(
     (clientX: number) => {
@@ -70,13 +86,23 @@ export function TrajectoryChart({
       if (!svg || points.length === 0) return;
 
       const rect = svg.getBoundingClientRect();
-      const ratio = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
-      const index = Math.round(ratio * (points.length - 1));
+      const x = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1) * WIDTH;
+
+      // Nearest drawn point in time, so a scrub across a gap lands on a real day.
+      let index = 0;
+      let best = Infinity;
+      for (let i = 0; i < geometry.coords.length; i++) {
+        const distance = Math.abs(geometry.coords[i].x - x);
+        if (distance < best) {
+          best = distance;
+          index = i;
+        }
+      }
 
       setActiveIndex(index);
       onScrub?.(points[index] ?? null);
     },
-    [points, onScrub],
+    [points, geometry, onScrub],
   );
 
   const clear = useCallback(() => {
@@ -87,15 +113,32 @@ export function TrajectoryChart({
   if (points.length === 0) return null;
 
   const active = activeIndex === null ? null : geometry.coords[activeIndex];
+  const end = geometry.coords[geometry.coords.length - 1];
+
+  const dot = (c: { x: number; y: number }, emphasis: boolean) => (
+    <span
+      aria-hidden
+      className={`pointer-events-none absolute rounded-full bg-brand ${
+        emphasis ? 'size-2.5 ring-2 ring-bg' : 'size-1.5'
+      }`}
+      style={{
+        left: `${(c.x / WIDTH) * 100}%`,
+        top: `${(c.y / HEIGHT) * 100}%`,
+        transform: 'translate(-50%, -50%)',
+      }}
+    />
+  );
 
   return (
+    <div className="relative">
     <svg
       ref={svgRef}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       preserveAspectRatio="none"
-      className="h-24 w-full touch-none select-none"
+      style={{ height }}
+      className="block w-full cursor-crosshair touch-pan-y select-none overflow-visible"
       role="img"
-      aria-label={`Net worth trajectory, ${points.length} points, ending at ${format({
+      aria-label={`${label}, ${points.length} days, ending at ${format({
         minor: BigInt(points[points.length - 1].value),
         currency,
       })}`}
@@ -114,22 +157,31 @@ export function TrajectoryChart({
         handlePointer(e.clientX);
       }}
       onPointerMove={(e) => {
-        if (e.buttons > 0 || e.pointerType === 'touch') handlePointer(e.clientX);
+        // Mouse hover inspects on desktop; touch inspects while pressed.
+        if (e.pointerType === 'mouse' || e.buttons > 0) handlePointer(e.clientX);
       }}
-      onPointerUp={clear}
+      onPointerUp={(e) => {
+        if (e.pointerType !== 'mouse') clear();
+      }}
       onPointerCancel={clear}
       onPointerLeave={clear}
     >
-      {points.length === 1 ? (
-        <circle
-          cx={geometry.coords[0].x}
-          cy={geometry.coords[0].y}
-          r="3.5"
-          fill="var(--color-brand)"
+      {points.length > 1 && (
+        <line
+          x1={0}
+          x2={WIDTH}
+          y1={geometry.baseline}
+          y2={geometry.baseline}
+          stroke="var(--color-border)"
+          strokeWidth="1"
+          strokeDasharray="2 4"
+          vectorEffect="non-scaling-stroke"
         />
-      ) : (
+      )}
+
+      {points.length > 1 && (
         <path
-          d={path}
+          d={geometry.path}
           fill="none"
           stroke="var(--color-brand)"
           strokeWidth="2"
@@ -140,19 +192,22 @@ export function TrajectoryChart({
       )}
 
       {active && (
-        <g>
-          <line
-            x1={active.x}
-            y1={0}
-            x2={active.x}
-            y2={HEIGHT}
-            stroke="var(--color-border)"
-            strokeWidth="1"
-            vectorEffect="non-scaling-stroke"
-          />
-          <circle cx={active.x} cy={active.y} r="3.5" fill="var(--color-brand)" />
-        </g>
+        <line
+          x1={active.x}
+          y1={0}
+          x2={active.x}
+          y2={HEIGHT}
+          stroke="var(--color-text-muted)"
+          strokeWidth="1"
+          vectorEffect="non-scaling-stroke"
+        />
       )}
     </svg>
+    {/*
+      Dots are HTML, not SVG: the drawing stretches to its container, and a
+      circle stretched with it becomes an ellipse on a wide screen.
+    */}
+    {active ? dot(active, true) : dot(end, points.length === 1)}
+    </div>
   );
 }

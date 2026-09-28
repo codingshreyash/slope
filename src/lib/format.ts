@@ -1,0 +1,85 @@
+/**
+ * Display formatting for dates, times and percentages.
+ *
+ * Money formatting lives in lib/money.ts, beside the arithmetic it must agree
+ * with. Everything here is presentation only and safe in client components.
+ *
+ * Financial dates are 'YYYY-MM-DD' strings with no time zone, so they are
+ * formatted in UTC: formatting one in the viewer's zone would move it a day.
+ */
+
+import type { FinancialDate } from './dates';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_LONG = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function parts(date: FinancialDate): { y: number; m: number; d: number } {
+  return { y: Number(date.slice(0, 4)), m: Number(date.slice(5, 7)) - 1, d: Number(date.slice(8, 10)) };
+}
+
+/**
+ * "Sep 28", or "Sep 28, 2025" outside the reference year. The year is noise
+ * for this year's dates and essential for last year's.
+ */
+export function formatDay(date: FinancialDate, today?: FinancialDate): string {
+  const { y, m, d } = parts(date);
+  const sameYear = today ? Number(today.slice(0, 4)) === y : false;
+  return sameYear ? `${MONTHS[m]} ${d}` : `${MONTHS[m]} ${d}, ${y}`;
+}
+
+/** "Today", "Yesterday", "Wednesday" within the week, otherwise formatDay. */
+export function formatRelativeDay(date: FinancialDate, today: FinancialDate): string {
+  const diff = Math.round(
+    (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000,
+  );
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff > 1 && diff < 7) {
+    return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+      weekday: 'long',
+      timeZone: 'UTC',
+    });
+  }
+  return formatDay(date, today);
+}
+
+/** "Mar 2026". */
+export function formatMonthYear(date: FinancialDate): string {
+  const { y, m } = parts(date);
+  return `${MONTHS[m]} ${y}`;
+}
+
+/** "September", from a date or a 'YYYY-MM' month key. */
+export function formatMonthName(monthOrDate: string): string {
+  return MONTHS_LONG[Number(monthOrDate.slice(5, 7)) - 1];
+}
+
+/**
+ * How long ago an instant was, coarsely: "just now", "4m ago", "3h ago",
+ * "2d ago". Sync freshness needs a glance, not a timestamp.
+ */
+export function formatAgo(instant: Date, now: Date = new Date()): string {
+  const seconds = Math.max(0, Math.round((now.getTime() - instant.getTime()) / 1000));
+  if (seconds < 60) return 'just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+/**
+ * A fraction as a percentage with a real minus sign. One decimal is enough
+ * for anything a person acts on; two suggests precision a return does not have.
+ */
+export function formatPercent(fraction: number, { signed = false } = {}): string {
+  const pct = Math.abs(fraction * 100);
+  const rounded = pct.toFixed(1);
+  const isZero = Number(rounded) === 0;
+  const sign = isZero ? '' : fraction < 0 ? '−' : signed ? '+' : '';
+  return `${sign}${rounded}%`;
+}
