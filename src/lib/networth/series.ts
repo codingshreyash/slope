@@ -5,7 +5,7 @@
  * EVERY account's balance is known. Net worth is a sum across all accounts, so
  * a date missing one of them has an unknown total — and drawing it anyway,
  * treating the missing account as zero or as unchanged, produces a line that
- * is wrong by exactly that account's balance (CLAUDE.md invariant #4).
+ * is wrong by exactly that account's balance (docs/engineering-principles.md invariant #4).
  *
  * The practical consequence is worth stating plainly: connecting an investment
  * account SHORTENS the net-worth chart, because its balance cannot be

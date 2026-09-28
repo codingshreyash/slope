@@ -1,7 +1,7 @@
 /**
  * Money — exact arithmetic in minor units.
  *
- * Invariant (CLAUDE.md #1): no monetary value is ever a JavaScript number.
+ * Invariant (docs/engineering-principles.md #1): no monetary value is ever a JavaScript number.
  * Every amount is a bigint count of minor units plus an explicit currency.
  * This module is the ONLY place monetary arithmetic happens.
  *

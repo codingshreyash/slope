@@ -6,7 +6,7 @@
  * the sign flip, the decimal-to-minor-units conversion, and what happens when
  * an amount arrives without a currency.
  *
- * This is the single boundary crossing described in CLAUDE.md invariant #2.
+ * This is the single boundary crossing described in docs/engineering-principles.md invariant #2.
  * Nothing downstream negates an amount again.
  */
 

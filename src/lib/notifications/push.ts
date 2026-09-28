@@ -2,7 +2,7 @@
  * Web Push delivery.
  *
  * Uses the `web-push` library rather than hand-rolling RFC 8291. Slope avoids
- * dependencies (CLAUDE.md), and this is the exception that proves the rule:
+ * dependencies (docs/engineering-principles.md), and this is the exception that proves the rule:
  * the payload encryption is ECDH + HKDF + AES128GCM against a browser's keys,
  * and an implementation that is subtly wrong fails silently on some devices
  * and not others. That is not a thing to write without test vectors.

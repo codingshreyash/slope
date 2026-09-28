@@ -7,7 +7,7 @@
  *
  * `SLOPE_TZ` decides which day "today" is, and therefore what "this month"
  * means when Slope aggregates. It does NOT reinterpret a transaction's own
- * date, which the institution already resolved (CLAUDE.md invariant #3).
+ * date, which the institution already resolved (docs/engineering-principles.md invariant #3).
  */
 
 export type FinancialDate = string;

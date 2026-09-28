@@ -1,214 +1,117 @@
 # Slope
 
-A self-hosted personal financial health dashboard. Net worth, investment
-performance, cash flow, and subscriptions — for one person, on their own
-infrastructure, with their own Plaid credentials.
+A self-hosted dashboard for my own finances. It connects to my banks and brokerages
+through Plaid, stores everything in my own Postgres, and answers four questions:
 
-Slope is read-only. It cannot move money, and it is not built to.
+- What am I worth?
+- How are my investments actually performing?
+- Where is my money going?
+- What am I subscribed to?
 
-**Status: Phases 0–9 complete.** Net worth with a trajectory chart, cash flow
-with categories and rules, portfolio with contribution-adjusted return maths,
-subscription detection, CSV statement import, notifications, and a hardening
-pass with a written threat model.
+It is single-user and read-only. It cannot move money, and it is not trying to be a
+budgeting app.
 
-517 tests. See [tasks/todo.md](tasks/todo.md) for what each phase actually
-delivered — including what it deliberately refuses to compute — and
-[docs/threat-model.md](docs/threat-model.md) for the security review.
+## Why I built it
 
-See [tasks/todo.md](tasks/todo.md) for the plan, [tasks/spec.md](tasks/spec.md)
-for the product specification, and
-[docs/phase-1-verification.md](docs/phase-1-verification.md) for the runbook to
-follow after connecting a real institution.
+Every personal finance app I tried was wrong about something and confident about it.
+Transfers between my own accounts counted as income. Deposits into a brokerage showed up
+as investment gains. A chart would happily draw a line through months where the app had
+no idea what my balance was.
 
----
+The rule here is the opposite: **a wrong number is worse than a missing number.** Where
+Slope can't derive something honestly it shows nothing and says why. The net-worth chart
+only covers days where every account's balance is known, so connecting a new brokerage
+shortens it — that's correct, not a bug. Returns aren't annualised over a window too
+short to annualise. "Typical spending" needs six complete months before it appears.
 
-## Why self-hosted
+## What it does
 
-Every deployment owns its own Plaid credentials, database, encryption key, and
-data. There is no Slope-hosted service and no shared multi-tenant database, so
-the trust boundary is one person and one machine.
+**Net worth** — every account summed daily, grouped so the headline reconciles against
+the rows beneath it by eye. Cash balances are reconstructed backwards from transactions;
+investment balances aren't, because a market move leaves no transaction behind.
 
-## Requirements
+**Portfolio** — holdings, allocation, money-weighted (XIRR) and time-weighted returns,
+compared against the S&P 500 over the same window. Contributions are never counted as
+performance.
 
-- Node 22+
-- pnpm 10+
-- Docker (local Postgres) or any Postgres 16 you already run
-- A Plaid account (Phase 1 onward)
+**Cash flow** — income against spending by month, category breakdown, projection for the
+current month. Transfers between my own accounts net to zero. Dinners I paid for and got
+partly reimbursed can be split so only my share counts as spending.
 
-## Setup
+**Subscriptions** — recurring charges detected from cadence regularity rather than a
+merchant list, so it finds the obscure ones and doesn't call my coffee habit a
+subscription.
+
+**Statement import** — CSV from Capital One, Chase, TD, Fidelity, or a generic
+`Date, Description, Amount`, with duplicate detection against what Plaid already synced.
+
+## Money handling
+
+The things that silently produce wrong numbers, and what stops them:
+
+- All money is `bigint` minor units with an explicit currency. No floats anywhere except
+  the final formatting call.
+- One sign convention: positive is money into the account. Plaid's inverted convention is
+  flipped in exactly one file.
+- Financial dates are `DATE` strings, never timestamps. A timezone decides what "this
+  month" means, never what day a transaction happened on.
+- Transfers between my own accounts are matched into pairs and excluded from both income
+  and spending.
+
+The full set is in [docs/engineering-principles.md](docs/engineering-principles.md).
+The correctness tests for these are written before the UI that displays the number.
+
+## Stack
+
+Next.js (App Router) and React on TypeScript, Postgres via Drizzle, Tailwind. Plaid is
+called through a small hand-rolled fetch + zod client rather than the SDK, so the surface
+Slope depends on is only the nine endpoints it actually uses. Passkeys via WebAuthn with a
+five-minute idle lock. Web push for notifications. Vitest for tests.
+
+Business logic lives in `src/lib/` as pure functions with no framework coupling — the
+hosting target should stay replaceable.
+
+## Running it
+
+Needs Node 22, pnpm, and Postgres.
 
 ```bash
 pnpm install
-cp .env.example .env.local
-```
-
-Generate the encryption key and paste it into `.env.local` as
-`SLOPE_ENCRYPTION_KEY`:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-```
-
-This key encrypts Plaid access tokens at rest with AES-256-GCM. It must live
-outside the database — in your hosting provider's environment variables, not in
-a table. Losing it means re-linking every institution.
-
-Start Postgres and apply migrations:
-
-```bash
-docker compose up -d db
+cp .env.example .env.local     # fill in the values below
 pnpm db:migrate
-```
-
-Run it:
-
-```bash
 pnpm dev
 ```
 
-Open http://localhost:3000. The first visit lands on setup, where you create a
-passkey and claim the deployment. On a Mac that is Touch ID; on iPhone, Face ID.
+`.env.example` lists what's required. The ones worth calling out:
 
-### Connecting an institution
+| Variable | What it's for |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection string |
+| `SLOPE_ENCRYPTION_KEY` | 32 bytes, base64. Encrypts Plaid tokens at rest |
+| `SLOPE_ORIGIN` / `SLOPE_RP_ID` | Must match where it's served; passkeys are bound to the domain |
+| `PLAID_CLIENT_ID` / `PLAID_SECRET` | From the Plaid dashboard |
+| `CRON_SECRET` | Authenticates the daily sync |
 
-Add your Plaid credentials:
+Helpers: `pnpm plaid:setup` walks through credentials, `pnpm push:keys` generates a VAPID
+pair, `pnpm import:csv <file> --account <mask>` previews a statement import and needs
+`--apply` to write anything.
 
-```bash
-pnpm plaid:setup
-```
-
-It prompts for the client ID and secret (hidden as you type), confirms them
-against Plaid before writing anything, and saves them to `.env.local` with
-permissions `600`. If the keys are wrong it says why and writes nothing.
-
-To re-check credentials later without retyping them:
-
-```bash
-pnpm plaid:check
-```
-
-Slope requests `transactions` as its only required product and takes
-`investments` where the institution offers them. It has no access to payment
-initiation, transfers, or account and routing numbers, and it cannot move money.
-
-Requiring both would be a mistake: Plaid Link hides any institution missing a
-required product, so an ordinary bank with no brokerage arm becomes impossible
-to connect.
-
-Then go to **More → Accounts → Connect account**. After linking, **Sync** pulls
-fresh balances, incremental transactions, and holdings. Running it twice is a
-no-op — that property is what `tests/plaid-sync.test.ts` exists to defend.
-
-## Scripts
-
-| Command | What it does |
-|---|---|
-| `pnpm dev` | Development server |
-| `pnpm build` | Production build |
-| `pnpm test` | Vitest — unit plus integration against real Postgres |
-| `pnpm typecheck` | `tsc --noEmit` |
-| `pnpm lint` | ESLint |
-| `pnpm db:generate` | Generate a migration from schema changes |
-| `pnpm db:migrate` | Apply migrations |
-| `pnpm db:test` | Create and migrate the test database (run automatically by `pnpm test`) |
-
-### Operations
-
-| Command | What it does |
-|---|---|
-| `pnpm backup` | Write a timestamped dump |
-| `pnpm backup --verify` | Dump, restore into a scratch database, compare every table |
-| `pnpm key:rotate` | Re-encrypt Plaid tokens under a new key, atomically |
-| `pnpm key:rotate --dry-run` | Prove every token opens, change nothing |
-| `pnpm push:keys` | Generate a VAPID keypair for Web Push |
-
-Losing `SLOPE_ENCRYPTION_KEY` means re-linking every institution. It is not
-recoverable from a backup — the dump holds ciphertext, and that is the point.
-
-### The daily job
-
-`POST /api/cron/daily` with `Authorization: Bearer $CRON_SECRET` syncs every
-institution, records a balance snapshot per account, re-runs classification, and
-prunes expired sessions. `vercel.json` schedules it for 09:00 UTC.
-
-It matters more than it looks. An investment balance cannot be reconstructed
-from transactions — a market move is not a deposit — so its history is exactly
-the set of days Slope recorded it. A missed day is a permanent gap, because
-there is no honest way to fill it in afterwards.
-| `pnpm db:studio` | Drizzle Studio |
-| `pnpm icons` | Regenerate PNG app icons from the SVG sources |
-| `pnpm plaid:setup` | Prompt for Plaid credentials, verify them, write `.env.local` |
-| `pnpm plaid:check` | Verify the credentials already in `.env.local` |
-| `pnpm dev:seed` | Insert demo financial data for looking at the UI (dev only) |
-| `pnpm dev:clear` | Remove all financial data, keeping users and passkeys |
-| `pnpm dev:session` | Mint a session without a passkey, for desktop browsers (dev only) |
-
-Tests run against their own database — `DATABASE_URL` with `_test` appended —
-created and migrated automatically by `pnpm test`. They truncate between cases,
-so this separation is what keeps `pnpm test` from deleting real financial
-history. A guard in the test harness refuses to truncate any database whose name
-does not end in `_test`, so a misconfiguration fails loudly instead of quietly.
-
-## Architecture
-
-```
-src/
-  app/            Routes. (app)/ is the authenticated shell; /setup and /unlock are not.
-  components/     UI. Client components are the exception, not the default.
-  db/             Drizzle schema, client, migration runner.
-  lib/
-    money.ts      Exact minor-unit arithmetic. The only place money is computed.
-    crypto.ts     AES-256-GCM seal/open for secrets at rest.
-    env.ts        Fail-fast environment validation.
-    auth/         Passkeys, sessions, the idle lock.
-    plaid/
-      client.ts     Six endpoints, on fetch + zod. No SDK.
-      normalize.ts  Plaid shapes → Slope records. The sign flip lives here.
-      sync.ts       Linking and idempotent synchronization.
-      token.ts      Sealing and opening access tokens.
-drizzle/          Generated SQL migrations.
-docs/             Verification runbooks.
-tests/            Integration tests and structural boundary guards.
-```
-
-Business logic lives in `src/lib` as pure functions with no framework or
-hosting coupling, so the deployment target stays replaceable.
+On a phone, add it to the home screen — iOS only offers passkeys and notifications to an
+installed PWA.
 
 ## Security
 
-- **Read-only.** Only Plaid products Slope actually needs. No payment
-  initiation, no transfers, no account/routing numbers.
-- **Passkeys.** WebAuthn with required user verification and discoverable
-  credentials. The OS owns the biometric; Slope never draws a fake one.
-- **Idle lock.** Five minutes without an authenticated request and the passkey
-  is required again. Unlocking restamps the session rather than replacing it.
-- **Sessions.** The cookie holds a random token; the database holds only its
-  SHA-256, so a database dump cannot be replayed as a live session.
-- **Encryption at rest.** Plaid tokens are sealed with AES-256-GCM, a fresh IV
-  per operation, an AAD context binding, and a version prefix for key rotation.
-- **The cache holds no financial data.** The service worker caches immutable
-  build assets and icons. Never HTML, never RSC payloads, never `/api`. A test
-  enforces this.
-- **No client component can reach a server secret.** A test walks the import
-  graph and fails if one ever does.
+Plaid access tokens are AES-256-GCM encrypted at rest and only ever decrypted server-side.
+Only read-only Plaid products are requested — no payment initiation, no account/routing
+numbers. Sessions store a hash of the cookie token, not the token. There's a CSP with a
+per-request nonce, and a test that fails the build if an API route or server action skips
+authentication.
 
-## Correctness
+Moving the database to a new host deliberately leaves sessions and push subscriptions
+behind; those are bound to the origin they were created on.
 
-Financial software earns trust by being right, so the tests that matter are the
-ones that catch a wrong number:
+## Scope
 
-- Money is `bigint` minor units with an explicit currency. No floats, ever.
-  `1.005` parses to `101`, not `100`.
-- Splitting `$10.00` three ways yields `$3.34 / $3.33 / $3.33`, and the parts
-  always sum back to the original — verified across many amounts and split counts.
-- Adding USD to EUR throws rather than guessing a rate. An amount that arrives
-  from Plaid with no currency is refused, not defaulted to USD.
-- The idle lock is tested by injecting time, not by waiting.
-- Plaid's sign convention is inverted exactly once, at the adapter boundary. A
-  purchase Plaid reports as `+24.50` is stored as `-2450`.
-- Syncing twice leaves the database identical to syncing once, including when a
-  page is replayed and when a pending charge posts under a new id.
-
-## License
-
-Personal project. No license granted.
+Deliberately not here: AI features, financial advice, hard budgets, manually entered
+assets, multi-user, light mode, analytics. A feature being easy to build isn't a reason
+to build it.

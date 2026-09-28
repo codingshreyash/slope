@@ -13,7 +13,7 @@
  * Back-computation is invalid for investment accounts because their value
  * moves without any transaction: a market rally is not a deposit. Deriving
  * history there would draw a flat line through a year of gains and call it
- * fact, which is precisely the fabrication CLAUDE.md invariant #4 forbids.
+ * fact, which is precisely the fabrication docs/engineering-principles.md invariant #4 forbids.
  */
 
 import { addDays, daysBetween, type FinancialDate } from '@/lib/dates';

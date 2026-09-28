@@ -32,7 +32,7 @@ const account = (overrides: Partial<PlaidAccount> = {}): PlaidAccount => ({
   ...overrides,
 });
 
-describe('the sign flip (CLAUDE.md invariant #2)', () => {
+describe('the sign flip (docs/engineering-principles.md invariant #2)', () => {
   it('turns a Plaid purchase into a negative Slope amount', () => {
     // Plaid: positive means money LEFT the account.
     expect(normalizeTransaction(txn({ amount: 24.5 })).amount).toBe(-2450n);

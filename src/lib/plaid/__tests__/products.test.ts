@@ -26,7 +26,7 @@ describe('Plaid products', () => {
   });
 
   it('never requests a product that can move money or expose account numbers', () => {
-    // CLAUDE.md invariant #8. Slope must not be *capable* of moving money, and
+    // docs/engineering-principles.md invariant #8. Slope must not be *capable* of moving money, and
     // the cheapest guarantee is never holding the permission.
     const forbidden = [
       'auth',
