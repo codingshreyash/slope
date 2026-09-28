@@ -4,7 +4,7 @@
  * data and no secrets, and the client/server boundary test independently
  * fails any client component that reaches the database.
  */
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { benchmarkPrices } from '@/db/schema';
 import { z } from 'zod';
@@ -118,7 +118,9 @@ export async function storeBenchmarkPrices(
       .values(batch.map((p) => ({ symbol, date: p.date, close: p.close })))
       .onConflictDoUpdate({
         target: [benchmarkPrices.symbol, benchmarkPrices.date],
-        set: { close: batch[0].close },
+        // `excluded` is the row being inserted. A literal here would stamp one
+        // close onto every date the refresh overlaps.
+        set: { close: sql`excluded.close` },
       });
     written += batch.length;
   }
