@@ -43,6 +43,13 @@ export interface DerivedPoint {
  * happened after D. Sign convention does the work: an outflow is negative, so
  * removing it from a later balance adds it back.
  *
+ * A credit card is the exception to "sign convention does the work". Its
+ * balance is stored as the institution reports it — a positive amount OWED —
+ * so a purchase (money out, negative) makes the owed balance larger, not
+ * smaller. Walking it back as if it were an asset mirrors the card's history
+ * around today and moves net worth by twice the card's activity. `balanceIs:
+ * 'owed'` walks the other way; the transaction amounts are never negated.
+ *
  * Returns one point per day from `from` through `asOf`, oldest first.
  */
 export function deriveBalanceHistory(opts: {
@@ -50,8 +57,10 @@ export function deriveBalanceHistory(opts: {
   asOf: FinancialDate;
   from: FinancialDate;
   transactions: readonly HistoryTransaction[];
+  /** 'asset' (default): cash held. 'owed': a liability reported as positive. */
+  balanceIs?: 'asset' | 'owed';
 }): DerivedPoint[] {
-  const { currentBalance, asOf, from, transactions } = opts;
+  const { currentBalance, asOf, from, transactions, balanceIs = 'asset' } = opts;
   if (daysBetween(from, asOf) < 0) return [];
 
   // Net activity per day, so the walk is one pass rather than a scan per day.
@@ -68,7 +77,8 @@ export function deriveBalanceHistory(opts: {
 
   while (daysBetween(from, date) > 0) {
     // Stepping back past day D removes day D's own activity.
-    balance -= byDate.get(date) ?? 0n;
+    const activity = byDate.get(date) ?? 0n;
+    balance = balanceIs === 'owed' ? balance + activity : balance - activity;
     date = addDays(date, -1);
     points.push({ date, balance });
   }
