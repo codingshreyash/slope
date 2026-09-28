@@ -21,6 +21,9 @@ import { TAB_HREFS } from './BottomNav';
  *   - A horizontally scrollable element. The design brief puts wide tables and
  *     charts in their own scrolling containers, and stealing a drag that began
  *     inside one would make them unusable.
+ *   - Anything marked `data-owns-horizontal-drag`: a chart scrubbed with a
+ *     sideways drag does not scroll, so it has to say so. Without the mark,
+ *     reading a value off the Home chart switched to the Cash Flow tab.
  *
  * Because the next tab is a separate server-rendered route, it cannot be held
  * ready off-screen the way a carousel would. The page follows the finger and
@@ -81,6 +84,7 @@ export function SwipeTabs({ children }: { children: React.ReactNode }) {
     const insideHorizontalScroller = (target: EventTarget | null): boolean => {
       let el = target instanceof Element ? target : null;
       while (el && el !== node) {
+        if (el instanceof HTMLElement && el.dataset.ownsHorizontalDrag !== undefined) return true;
         if (el.scrollWidth > el.clientWidth + 1) {
           const overflow = getComputedStyle(el).overflowX;
           if (overflow === 'auto' || overflow === 'scroll') return true;
