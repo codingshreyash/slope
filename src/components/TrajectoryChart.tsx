@@ -40,7 +40,7 @@ export function TrajectoryChart({
   points: ChartPoint[];
   currency: string;
   onScrub?: (point: ChartPoint | null) => void;
-  /** CSS pixels. The drawing scales to it. */
+  /** Drawing units. The rendered height is set in CSS and scales the drawing. */
   height?: number;
   label?: string;
 }) {
@@ -135,8 +135,7 @@ export function TrajectoryChart({
       ref={svgRef}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       preserveAspectRatio="none"
-      style={{ height }}
-      className="block w-full cursor-crosshair touch-pan-y select-none overflow-visible"
+      className="block h-28 w-full md:h-44 cursor-crosshair touch-pan-y select-none overflow-visible"
       role="img"
       aria-label={`${label}, ${points.length} days, ending at ${format({
         minor: BigInt(points[points.length - 1].value),

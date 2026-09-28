@@ -8,7 +8,7 @@ import { usePathname } from 'next/navigation';
  * than a database table. Net Worth is reached by tapping the Home hero, and
  * Subscriptions / Transactions / Accounts / Settings live under More.
  */
-const ITEMS = [
+export const ITEMS = [
   { href: '/', label: 'Home', icon: HomeIcon },
   { href: '/cash-flow', label: 'Cash Flow', icon: FlowIcon },
   { href: '/portfolio', label: 'Portfolio', icon: PortfolioIcon },
@@ -24,11 +24,11 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-surface/85 backdrop-blur-xl safe-bottom safe-x"
+      className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-surface/85 backdrop-blur-xl safe-bottom safe-x md:hidden"
     >
       <ul className="mx-auto flex max-w-lg items-stretch">
         {ITEMS.map(({ href, label, icon: Icon }) => {
-          const active = href === '/' ? pathname === '/' : pathname.startsWith(href);
+          const active = isActive(href, pathname);
           return (
             <li key={href} className="flex-1">
               <Link
@@ -70,7 +70,7 @@ function base(active: boolean) {
  * icon, drawn at nav weight. A house icon would say "home screen"; the mark
  * says "Slope", which is what the tab actually is.
  */
-function HomeIcon({ active }: IconProps) {
+export function HomeIcon({ active }: IconProps) {
   return (
     <svg {...base(active)} strokeWidth={active ? 2.2 : 1.9}>
       <path d="M3.4 15.4C7.3 15.1 10.4 12.6 15 5.2" />
@@ -78,7 +78,7 @@ function HomeIcon({ active }: IconProps) {
   );
 }
 
-function FlowIcon({ active }: IconProps) {
+export function FlowIcon({ active }: IconProps) {
   return (
     <svg {...base(active)}>
       <path d="M3 6.5h10.5M11 4l2.6 2.5L11 9" />
@@ -87,7 +87,7 @@ function FlowIcon({ active }: IconProps) {
   );
 }
 
-function PortfolioIcon({ active }: IconProps) {
+export function PortfolioIcon({ active }: IconProps) {
   return (
     <svg {...base(active)}>
       <path d="M3 14.5 7.6 9.4l3.1 2.8L17 5.5" />
@@ -96,7 +96,7 @@ function PortfolioIcon({ active }: IconProps) {
   );
 }
 
-function MoreIcon({ active }: IconProps) {
+export function MoreIcon({ active }: IconProps) {
   return (
     <svg {...base(active)}>
       <circle cx="4.5" cy="10" r="1.15" fill="currentColor" stroke="none" />
@@ -104,4 +104,16 @@ function MoreIcon({ active }: IconProps) {
       <circle cx="15.5" cy="10" r="1.15" fill="currentColor" stroke="none" />
     </svg>
   );
+}
+
+/**
+ * Which primary tab a path belongs to. More's screens (and their children)
+ * belong to More, and Net Worth opens from Home, so each lights its parent tab
+ * rather than leaving the bar with nothing selected.
+ */
+const MORE_CHILDREN = ['/more', '/subscriptions', '/transactions', '/accounts', '/settings', '/notifications', '/import'];
+export function isActive(href: string, pathname: string): boolean {
+  if (href === '/') return pathname === '/' || pathname.startsWith('/net-worth');
+  if (href === '/more') return MORE_CHILDREN.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
