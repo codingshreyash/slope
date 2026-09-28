@@ -184,6 +184,6 @@ only practical route under browser automation.
 
 ## Recording results
 
-Append findings to `tasks/todo.md` under Phase 1's review section. For each
+Record findings alongside the plan. For each
 discrepancy: the account, what Slope showed, what the institution showed, and
 whether the cause is known.

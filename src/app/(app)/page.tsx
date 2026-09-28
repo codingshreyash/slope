@@ -84,8 +84,7 @@ export default async function HomePage({
               />
             </p>
             <p className="mt-1 text-label text-text-muted">
-              {portfolio.positions} position{portfolio.positions === 1 ? '' : 's'} · return and
-              benchmark arrive in Phase 5
+              {portfolio.positions} position{portfolio.positions === 1 ? '' : 's'}
             </p>
           </Link>
         )}
