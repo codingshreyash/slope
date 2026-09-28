@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
    * the only way to judge whether the app actually looks right.
    */
   devIndicators: false,
+  // Next 16 otherwise writes AGENTS.md and CLAUDE.md into the repo root on
+  // every dev start, over whatever agent notes are already there.
+  agentRules: false,
 };
 
 export default nextConfig;
