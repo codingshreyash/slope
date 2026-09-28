@@ -1,0 +1,141 @@
+/**
+ * What Home should point out, if anything.
+ *
+ * Each rule reports only something the owner can act on or would want to
+ * know, and most days every rule is silent — Home then shows nothing here,
+ * which is the intended state rather than an empty one. The thresholds are the
+ * ones notifications already use, so Home never raises something a push
+ * would consider too weak to mention, or the reverse.
+ */
+
+import 'server-only';
+import { eq, sql } from 'drizzle-orm';
+import { db } from '@/db';
+import { categories, institutions, plaidItems, transactions } from '@/db/schema';
+import { format } from '@/lib/money';
+import { daysBetween, todayInTimeZone, type FinancialDate } from '@/lib/dates';
+import { env } from '@/lib/env';
+import { formatDay } from '@/lib/format';
+import { cashFlowTrajectory } from '@/lib/notifications/evaluate';
+import type { CashFlowView } from '@/lib/cashflow/service';
+import type { SubscriptionView } from '@/lib/subscriptions/service';
+
+export interface Insight {
+  key: string;
+  /** 'attention' is coloured; 'info' is not. */
+  tone: 'attention' | 'info';
+  title: string;
+  detail: string;
+  href: string;
+}
+
+/** A price change stays worth mentioning for about a billing cycle and a half. */
+const PRICE_CHANGE_RECENT_DAYS = 45;
+/** Older than this, a connection that says it is healthy has stopped updating. */
+const STALE_SYNC_HOURS = 36;
+
+export interface SyncStatus {
+  /** Most recent successful sync across connections. */
+  lastSynced: Date | null;
+  connections: number;
+}
+
+export async function getSyncStatus(): Promise<SyncStatus> {
+  const [row] = await db
+    .select({
+      last: sql<Date | null>`max(${plaidItems.lastSuccessfulSync})`,
+      n: sql<number>`count(*)::int`,
+    })
+    .from(plaidItems);
+  return { lastSynced: row?.last ? new Date(row.last) : null, connections: row?.n ?? 0 };
+}
+
+export async function getInsights(opts: {
+  today: FinancialDate;
+  cashFlow: CashFlowView | null;
+  subscriptions: readonly SubscriptionView[];
+  now?: Date;
+}): Promise<Insight[]> {
+  const { today, cashFlow, subscriptions, now = new Date() } = opts;
+  const insights: Insight[] = [];
+
+  // Connections first: every other number on the screen depends on them.
+  const items = await db
+    .select({ id: plaidItems.id, status: plaidItems.status, last: plaidItems.lastSuccessfulSync, name: institutions.name })
+    .from(plaidItems)
+    .innerJoin(institutions, eq(institutions.id, plaidItems.institutionId));
+
+  for (const item of items) {
+    if (item.status !== 'active') {
+      insights.push({
+        key: `reconnect:${item.id}`,
+        tone: 'attention',
+        title: `Reconnect ${item.name}`,
+        detail: item.last
+          ? `Balances have not updated since ${formatDay(isoDate(item.last), today)}.`
+          : 'Slope cannot read this connection until you sign in again.',
+        href: '/accounts',
+      });
+    } else if (item.last && now.getTime() - item.last.getTime() > STALE_SYNC_HOURS * 3_600_000) {
+      insights.push({
+        key: `stale:${item.id}`,
+        tone: 'attention',
+        title: `${item.name} has not updated since ${formatDay(isoDate(item.last), today)}`,
+        detail: 'Numbers from it may be out of date.',
+        href: '/accounts',
+      });
+    }
+  }
+
+  if (cashFlow && cashFlow.projection.status === 'ok' && cashFlow.baseline.status === 'ok') {
+    const [trajectory] = cashFlowTrajectory({
+      month: cashFlow.currentMonth,
+      projected: cashFlow.projection.projected,
+      typical: cashFlow.baseline.typical,
+    });
+    if (trajectory) {
+      insights.push({ key: 'trajectory', tone: 'attention', title: trajectory.title, detail: trajectory.body, href: '/cash-flow' });
+    }
+  }
+
+  for (const sub of subscriptions) {
+    if (
+      sub.status === 'active' &&
+      sub.previousAmount !== null &&
+      sub.priceChangedAt &&
+      daysBetween(sub.priceChangedAt, today) <= PRICE_CHANGE_RECENT_DAYS
+    ) {
+      const rose = sub.expectedAmount > sub.previousAmount;
+      insights.push({
+        key: `price:${sub.id}`,
+        tone: rose ? 'attention' : 'info',
+        title: `${sub.merchant} ${rose ? 'went up' : 'went down'} to ${format({ minor: sub.expectedAmount, currency: sub.currency })}`,
+        detail: `Was ${format({ minor: sub.previousAmount, currency: sub.currency })}, changed ${formatDay(sub.priceChangedAt, today)}.`,
+        href: '/subscriptions',
+      });
+    }
+  }
+
+  const [uncategorized] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(transactions)
+    .innerJoin(categories, eq(categories.id, transactions.categoryId))
+    .where(eq(categories.kind, 'uncategorized'));
+
+  if (uncategorized && uncategorized.n > 0) {
+    insights.push({
+      key: 'uncategorized',
+      tone: 'info',
+      title: `${uncategorized.n} transaction${uncategorized.n === 1 ? '' : 's'} to categorize`,
+      detail: 'Left out of cash flow until you say what they are.',
+      href: '/transactions?filter=uncategorized',
+    });
+  }
+
+  return insights;
+}
+
+/** The financial day an instant fell on, in the deployment's time zone. */
+function isoDate(instant: Date): FinancialDate {
+  return todayInTimeZone(env().SLOPE_TZ, instant);
+}
