@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/BackLink';
 import Link from 'next/link';
 import { asc, eq } from 'drizzle-orm';
 import { db } from '@/db';
@@ -35,11 +36,7 @@ export default async function ImportPage({
 
   return (
     <>
-      <p className="mb-4">
-        <Link href="/more" className="text-label text-text-muted">
-          ← More
-        </Link>
-      </p>
+      <BackLink href="/more">More</BackLink>
       <ScreenHeading>Import a statement</ScreenHeading>
 
       {done && (

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { BackLink } from '@/components/BackLink';
 import { notFound } from 'next/navigation';
 import { Amount } from '@/components/Amount';
 import { ScreenHeading } from '@/components/Placeholder';
@@ -43,11 +43,7 @@ export default async function PortfolioAccountPage({
 
   return (
     <>
-      <p className="mb-4">
-        <Link href="/portfolio" className="text-label text-text-muted">
-          ← Portfolio
-        </Link>
-      </p>
+      <BackLink href="/portfolio">Portfolio</BackLink>
       <ScreenHeading>{account.name}</ScreenHeading>
 
       <section className="rounded-xl border border-border bg-card px-5 py-6">

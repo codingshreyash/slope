@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { BackLink } from '@/components/BackLink';
 import { notFound } from 'next/navigation';
 import { asc, eq } from 'drizzle-orm';
 import { db } from '@/db';
@@ -48,11 +48,7 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
 
   return (
     <>
-      <p className="mb-4">
-        <Link href="/transactions" className="text-label text-text-muted">
-          ← Transactions
-        </Link>
-      </p>
+      <BackLink href="/transactions">Transactions</BackLink>
 
       <section className="rounded-xl border border-border bg-card px-5 py-5">
         <h1 className="text-body font-medium text-text">

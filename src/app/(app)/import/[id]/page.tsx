@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { BackLink } from '@/components/BackLink';
 import { notFound } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { db } from '@/db';
@@ -38,11 +38,7 @@ export default async function ImportPreviewPage({ params }: { params: Promise<{ 
 
   return (
     <>
-      <p className="mb-4">
-        <Link href="/import" className="text-label text-text-muted">
-          ← Import
-        </Link>
-      </p>
+      <BackLink href="/import">Import</BackLink>
       <ScreenHeading>Review import</ScreenHeading>
 
       <section className="rounded-xl border border-border bg-card px-5 py-5">
