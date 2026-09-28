@@ -79,21 +79,27 @@ export function IncomeSpendingBars({
   };
 
   return (
-    <section className="rounded-xl border border-border bg-card px-5 py-5">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-label uppercase tracking-wider text-text-muted">Income vs spending</h2>
-        <span className="text-label text-text-muted">{monthLabel(shown.month)}</span>
-      </div>
-
-      <div className="mt-3 grid grid-cols-3 gap-x-3">
-        <Figure label="Income" value={format(money(shown.income))} tone="text-text" />
-        <Figure label="Spent" value={format(money(shown.spending))} tone="text-text" />
-        <Figure
-          label="Net"
-          value={`${net < 0n ? '−' : '+'}${format({ minor: net < 0n ? -net : net, currency })}`}
-          tone={net < 0n ? 'text-negative' : 'text-positive'}
-        />
-      </div>
+    <section>
+      {/*
+        Until a month is tapped, the caption names the chart rather than
+        repeating this month's figures, which the screen already leads with.
+      */}
+      <p className="flex min-h-5 flex-wrap items-baseline gap-x-2 text-[13px]">
+        {selected === null ? (
+          <span className="font-medium text-text-secondary">By month</span>
+        ) : (
+          <>
+            <span className="font-medium text-text-secondary">{monthLabel(shown.month)}</span>
+            <span data-money className="text-text-muted">
+              {format(money(shown.income), { compactCents: true })} in · {format(money(shown.spending), { compactCents: true })} spent ·{' '}
+              <span className={net < 0n ? 'text-negative' : 'text-text-secondary'}>
+                {format({ minor: net, currency }, { compactCents: true, signed: true })}
+              </span>
+              {!shown.complete && ' so far'}
+            </span>
+          </>
+        )}
+      </p>
 
       <div
         ref={scroller}
@@ -111,7 +117,7 @@ export function IncomeSpendingBars({
             <button
               key={m.month}
               type="button"
-              onClick={() => setSelected(i)}
+              onClick={() => setSelected(selected === i ? null : i)}
               aria-label={`${monthLabel(m.month)}: income ${format(money(m.income))}, spent ${format(money(m.spending))}`}
               aria-pressed={active}
               className="group flex h-28 shrink-0 grow-0 basis-[calc((100%-5*0.375rem)/6)] snap-end flex-col justify-end gap-1.5"
@@ -138,7 +144,7 @@ export function IncomeSpendingBars({
         })}
       </div>
 
-      <p className="mt-4 flex items-center gap-4 text-label text-text-muted">
+      <p className="mt-3 flex items-center gap-4 text-[13px] text-text-muted">
         <span className="flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-[2px] bg-brand" aria-hidden />
           Income
@@ -147,21 +153,8 @@ export function IncomeSpendingBars({
           <span className="h-2 w-2 rounded-[2px] bg-text-muted" aria-hidden />
           Spent
         </span>
-        {ordered.some((m) => !m.complete) && <span>Faded months are partial.</span>}
-        {ordered.length > 6 && <span>Scroll back for {ordered.length - 6} more.</span>}
       </p>
     </section>
-  );
-}
-
-function Figure({ label, value, tone }: { label: string; value: string; tone: string }) {
-  return (
-    <div>
-      <p className="text-label text-text-muted">{label}</p>
-      <p data-money className={`mt-0.5 text-body tabular-nums ${tone}`}>
-        {value}
-      </p>
-    </div>
   );
 }
 
