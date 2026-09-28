@@ -1,5 +1,4 @@
 import 'server-only';
-import { format } from '@/lib/money';
 import type { HeroProps } from '@/components/NetWorthHero';
 import { getNetWorth, getNetWorthSeries } from './service';
 import {
@@ -76,7 +75,8 @@ export async function buildHero(
 
   return {
     hero: {
-      netWorth: format(netWorth.netWorth),
+      netWorthMinor: netWorth.netWorth.minor.toString(),
+      today: series.today,
       currency: netWorth.netWorth.currency,
       points: series.points.map((p) => ({ date: p.date, value: p.value.toString() })),
       range: effectiveRange,
@@ -85,13 +85,7 @@ export async function buildHero(
       spanDays,
       changeAbsolute: change ? change.absolute.toString() : null,
       changeFraction: change?.fraction ?? null,
-      trackingSince: series.validFrom
-        ? new Date(`${series.validFrom}T00:00:00Z`).toLocaleDateString('en-US', {
-            month: 'short',
-            year: 'numeric',
-            timeZone: 'UTC',
-          })
-        : null,
+      trackingSince: series.validFrom,
       coversRange,
       coveredFrom: firstPoint,
       coveredTo: series.points[series.points.length - 1]?.date ?? null,

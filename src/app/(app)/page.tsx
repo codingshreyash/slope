@@ -1,21 +1,25 @@
 import Link from 'next/link';
-import { eq, sql } from 'drizzle-orm';
-import { db } from '@/db';
-import { accounts, categories, investmentHoldings, transactions } from '@/db/schema';
-import { Amount } from '@/components/Amount';
 import { NetWorthHero } from '@/components/NetWorthHero';
-import { Placeholder, ScreenHeading } from '@/components/Placeholder';
+import { ConnectButton } from '@/components/ConnectButton';
+import { Delta } from '@/components/Delta';
+import { ListGroup, ListRow } from '@/components/ListRow';
 import { buildHero, parseRange } from '@/lib/networth/hero';
 import { getCashFlow } from '@/lib/cashflow/service';
+import { getPortfolio } from '@/lib/portfolio/service';
+import { listSubscriptions } from '@/lib/subscriptions/service';
+import { getInsights, getSyncStatus, type Insight } from '@/lib/insights';
+import { format } from '@/lib/money';
+import { formatAgo, formatDay, formatMonthName } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Home (spec §5).
+ * Home (spec §5): where am I, what changed, where am I heading, and is there
+ * anything worth my attention.
  *
- * The net-worth hero, then cards for the questions Slope answers next. Each
- * card shows only what Slope can currently stand behind: the portfolio total
- * is real, its return is not computed yet and is not implied.
+ * Net worth is the subject, so it is not boxed in with everything else. Below
+ * it, only what needs attention — usually nothing — and then one line each for
+ * the portfolio, this month, and subscriptions, each a door to its own screen.
  */
 export default async function HomePage({
   searchParams,
@@ -23,124 +27,129 @@ export default async function HomePage({
   searchParams: Promise<{ range?: string }>;
 }) {
   const { range: rangeParam } = await searchParams;
-  const range = parseRange(rangeParam);
-
-  const result = await buildHero(range, '/', true);
+  const result = await buildHero(parseRange(rangeParam), '/', true);
 
   if ('unavailable' in result) {
+    const none = result.unavailable.accounts.length === 0;
     return (
-      <>
-        <ScreenHeading>Home</ScreenHeading>
-        <Placeholder
-          title={result.unavailable.accounts.length === 0 ? 'No accounts connected' : 'Net worth unavailable'}
-          body={
-            result.unavailable.accounts.length === 0
-              ? 'Net worth appears once an institution is linked. Slope will not show a number it cannot derive from real account data.'
-              : `${result.unavailable.reason} Affected: ${result.unavailable.accounts.join(', ')}.`
-          }
-        />
-      </>
+      <div className="flex min-h-[70dvh] flex-col justify-center">
+        <h1 className="text-metric font-semibold tracking-tight text-text">
+          {none ? 'Connect your first account' : 'Net worth is unavailable'}
+        </h1>
+        <p className="mt-2 max-w-sm text-body leading-relaxed text-text-secondary">
+          {none
+            ? 'Slope reads balances and transactions from your bank and brokerage. It cannot move money.'
+            : `${result.unavailable.reason} ${result.unavailable.accounts.join(', ')}.`}
+        </p>
+        <div className="mt-6 max-w-sm">
+          {none ? (
+            <ConnectButton label="Connect an account" />
+          ) : (
+            <Link href="/accounts" className="text-body font-medium text-brand">
+              Go to accounts
+            </Link>
+          )}
+        </div>
+      </div>
     );
   }
 
-  const [portfolio] = await db
-    .select({
-      total: sql<string | null>`sum(${investmentHoldings.institutionValue})`,
-      currency: sql<string | null>`min(${investmentHoldings.currency})`,
-      positions: sql<number>`count(*)::int`,
-    })
-    .from(investmentHoldings);
+  const { hero } = result;
+  const [cashFlow, portfolio, subscriptions, sync] = await Promise.all([
+    getCashFlow(),
+    // The same window as the hero, so both lines describe one period.
+    getPortfolio(hero.range),
+    listSubscriptions(),
+    getSyncStatus(),
+  ]);
+  const insights = await getInsights({ today: hero.today, cashFlow, subscriptions });
 
-  const [needsReview] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(transactions)
-    .innerJoin(categories, eq(categories.id, transactions.categoryId))
-    .where(eq(categories.kind, 'uncategorized'));
-
-  const [accountCount] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(accounts);
-
-  const cashFlow = await getCashFlow();
+  const active = subscriptions.filter((s) => s.status === 'active');
+  const monthlySubs = active.reduce((acc, s) => acc + s.monthly, 0n);
+  const nextSub = active
+    .filter((s) => s.nextExpectedDate)
+    .sort((a, b) => (a.nextExpectedDate as string).localeCompare(b.nextExpectedDate as string))[0];
 
   return (
     <>
-      <ScreenHeading>Home</ScreenHeading>
-
-      <NetWorthHero {...result.hero} />
-
-      <div className="mt-4 space-y-4">
-        {portfolio?.positions > 0 && portfolio.total && portfolio.currency && (
-          <Link
-            href="/portfolio"
-            className="block rounded-xl border border-border bg-card px-5 py-4 transition-colors active:bg-card-active"
-          >
-            <h2 className="text-label uppercase tracking-wider text-text-muted">Portfolio</h2>
-            <p className="mt-1.5">
-              <Amount
-                minor={BigInt(portfolio.total)}
-                currency={portfolio.currency}
-                className="text-metric font-semibold tracking-tight text-text"
-              />
-            </p>
-            <p className="mt-1 text-label text-text-muted">
-              {portfolio.positions} position{portfolio.positions === 1 ? '' : 's'}
-            </p>
-          </Link>
-        )}
-
-        {cashFlow?.current && (
-          <Link
-            href="/cash-flow"
-            className="block rounded-xl border border-border bg-card px-5 py-4 transition-colors active:bg-card-active"
-          >
-            <h2 className="text-label uppercase tracking-wider text-text-muted">
-              {new Date(`${cashFlow.currentMonth}-01T00:00:00Z`).toLocaleDateString('en-US', {
-                month: 'long',
-                timeZone: 'UTC',
-              })}{' '}
-              cash flow
-            </h2>
-            <p className="mt-1.5">
-              <Amount
-                minor={cashFlow.current.net.minor}
-                currency={cashFlow.currency}
-                signed
-                className="text-metric font-semibold tracking-tight text-text"
-              />
-            </p>
-            <p className="mt-1 text-label text-text-muted">
-              <Amount minor={cashFlow.current.income.minor} currency={cashFlow.currency} /> in ·{' '}
-              <Amount minor={cashFlow.current.spending.minor} currency={cashFlow.currency} /> out
-            </p>
-          </Link>
-        )}
-
-        {needsReview.n > 0 && (
-          <section className="rounded-xl border border-border bg-card px-5 py-4">
-            <h2 className="text-body font-medium text-text">
-              {needsReview.n} transaction{needsReview.n === 1 ? '' : 's'} need a category
-            </h2>
-            <p className="mt-1.5 text-body leading-relaxed text-text-secondary">
-              Your bank did not say what these were, so Slope counts them as neither income nor
-              spending. Guessing would move a cash-flow total on the strength of nothing.
-            </p>
-            <p className="mt-3 text-body">
-              <Link
-                href="/transactions?filter=uncategorized"
-                className="text-brand underline underline-offset-4"
-              >
-                Review them
-              </Link>
-            </p>
-          </section>
-        )}
-      </div>
-
-      <p className="mt-5 px-1 text-label leading-relaxed text-text-muted">
-        {accountCount.n} account{accountCount.n === 1 ? '' : 's'} connected. Net worth is assets
-        minus liabilities and reconciles exactly with the breakdown.
+      <p className="mb-4 text-[13px] text-text-muted">
+        {sync.lastSynced ? `Updated ${formatAgo(sync.lastSynced)}` : 'Not synced yet'}
       </p>
+
+      <NetWorthHero {...hero} />
+
+      {insights.length > 0 && (
+        <div className="mt-8">
+          <ListGroup>
+            {insights.map((insight) => (
+              <InsightRow key={insight.key} insight={insight} />
+            ))}
+          </ListGroup>
+        </div>
+      )}
+
+      <div className="mt-8">
+        <ListGroup>
+          {portfolio && (
+            <ListRow
+              href="/portfolio"
+              title="Portfolio"
+              detail={
+                portfolio.gain ? (
+                  // Same window as the hero above, so the period is not repeated.
+                  <>
+                    <Delta minor={portfolio.gain.minor} currency={portfolio.currency} /> from the market
+                  </>
+                ) : (
+                  `${portfolio.accounts.length} account${portfolio.accounts.length === 1 ? '' : 's'}`
+                )
+              }
+              value={format(portfolio.totalValue, { compactCents: true, compact: true })}
+            />
+          )}
+
+          {cashFlow?.current && (
+            <ListRow
+              href="/cash-flow"
+              title={`${formatMonthName(cashFlow.currentMonth)} so far`}
+              detail={`${format(cashFlow.current.income, { compactCents: true })} in · ${format(cashFlow.current.spending, { compactCents: true })} spent`}
+              value={format(cashFlow.current.net, { compactCents: true, signed: true })}
+              valueDetail="net"
+            />
+          )}
+
+          {active.length > 0 && (
+            <ListRow
+              href="/subscriptions"
+              title="Subscriptions"
+              detail={
+                nextSub?.nextExpectedDate
+                  ? `${nextSub.merchant} next, ${formatDay(nextSub.nextExpectedDate, hero.today)}`
+                  : `${active.length} active`
+              }
+              value={`${format({ minor: monthlySubs, currency: active[0].currency }, { compactCents: true })}/mo`}
+              valueDetail={`${active.length} active`}
+            />
+          )}
+        </ListGroup>
+      </div>
     </>
+  );
+}
+
+function InsightRow({ insight }: { insight: Insight }) {
+  return (
+    <ListRow
+      href={insight.href}
+      leading={
+        <span
+          aria-hidden
+          className={`size-2 shrink-0 rounded-full ${insight.tone === 'attention' ? 'bg-warning' : 'bg-text-muted'}`}
+        />
+      }
+      title={insight.title}
+      detail={insight.detail}
+      wrap
+    />
   );
 }
