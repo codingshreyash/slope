@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { BackLink } from '@/components/BackLink';
 import { asc, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { categories, categorizationRules, transactions } from '@/db/schema';
@@ -38,11 +38,7 @@ export default async function RulesPage() {
 
   return (
     <>
-      <p className="mb-4">
-        <Link href="/more" className="text-label text-text-muted">
-          ← More
-        </Link>
-      </p>
+      <BackLink href="/more">More</BackLink>
       <ScreenHeading>Rules</ScreenHeading>
 
       {rules.length === 0 ? (

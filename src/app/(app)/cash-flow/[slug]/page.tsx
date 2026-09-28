@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/BackLink';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { and, desc, eq } from 'drizzle-orm';
@@ -63,11 +64,7 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
 
   return (
     <>
-      <p className="mb-4">
-        <Link href="/cash-flow" className="text-label text-text-muted">
-          ← Cash Flow
-        </Link>
-      </p>
+      <BackLink href="/cash-flow">Cash Flow</BackLink>
       <ScreenHeading>{category.name}</ScreenHeading>
 
       <section className="rounded-xl border border-border bg-card px-5 py-5">

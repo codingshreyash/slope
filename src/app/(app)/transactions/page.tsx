@@ -1,125 +1,213 @@
 import Link from 'next/link';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, categories, transactions } from '@/db/schema';
-import { Amount } from '@/components/Amount';
-import { ScreenHeading } from '@/components/Placeholder';
+import { format } from '@/lib/money';
+import { env } from '@/lib/env';
+import { todayInTimeZone } from '@/lib/dates';
+import { formatRelativeDay } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
+const PAGE = 100;
+
 /**
- * A verification surface, not the real Transactions screen (spec §10). It
- * exists so synchronization can be checked by eye: enough rows to recognize,
- * the pending flag visible, and Plaid's own category shown untouched. Slope's
- * categories, rules, splits and filters are Phase 2.
+ * Transactions (spec §10): the ledger, newest first, grouped by day.
+ *
+ * Filters are URL parameters, so a filtered view survives reload and back,
+ * and Home or an account row can link straight into one.
  */
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string }>;
+  searchParams: Promise<{ filter?: string; account?: string; q?: string; limit?: string }>;
 }) {
-  const { filter } = await searchParams;
-  const onlyUncategorized = filter === 'uncategorized';
+  const params = await searchParams;
+  const onlyUncategorized = params.filter === 'uncategorized';
+  const accountId = params.account && /^[0-9a-f-]{36}$/i.test(params.account) ? params.account : null;
+  const query = params.q?.trim().slice(0, 80) || null;
+  const limit = Math.min(Math.max(Number(params.limit) || PAGE, PAGE), 2000);
+  const today = todayInTimeZone(env().SLOPE_TZ);
+
+  const conditions: SQL[] = [];
+  if (onlyUncategorized) conditions.push(eq(categories.kind, 'uncategorized'));
+  if (accountId) conditions.push(eq(transactions.accountId, accountId));
+  if (query) {
+    // Escape LIKE wildcards so a search for "100%" means the text.
+    const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    conditions.push(
+      or(ilike(transactions.merchantName, pattern), ilike(transactions.originalDescription, pattern)) as SQL,
+    );
+  }
 
   const rows = await db
     .select({ txn: transactions, account: accounts, category: categories })
     .from(transactions)
     .innerJoin(accounts, eq(accounts.id, transactions.accountId))
     .leftJoin(categories, eq(categories.id, transactions.categoryId))
-    .where(onlyUncategorized ? eq(categories.kind, 'uncategorized') : undefined)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(transactions.date), desc(transactions.createdAt))
-    .limit(100);
+    .limit(limit + 1);
+
+  const more = rows.length > limit;
+  const shown = rows.slice(0, limit);
 
   const [counts] = await db
-    .select({
-      total: sql<number>`count(*)::int`,
-      uncategorized: sql<number>`count(*) filter (where ${categories.kind} = 'uncategorized')::int`,
-    })
+    .select({ uncategorized: sql<number>`count(*) filter (where ${categories.kind} = 'uncategorized')::int` })
     .from(transactions)
     .leftJoin(categories, eq(categories.id, transactions.categoryId));
 
+  const accountName = accountId
+    ? (await db.select({ name: accounts.name }).from(accounts).where(eq(accounts.id, accountId)))[0]?.name
+    : null;
+
+  // Group consecutive rows by date; the query already orders by date.
+  const days: { date: string; rows: typeof shown }[] = [];
+  for (const row of shown) {
+    const last = days[days.length - 1];
+    if (last && last.date === row.txn.date) last.rows.push(row);
+    else days.push({ date: row.txn.date, rows: [row] });
+  }
+
+  const href = (next: Record<string, string | null>) => {
+    const merged = { filter: params.filter ?? null, account: accountId, q: query, ...next };
+    const qs = Object.entries(merged)
+      .filter(([, v]) => v)
+      .map(([k, v]) => `${k}=${encodeURIComponent(v as string)}`)
+      .join('&');
+    return `/transactions${qs ? `?${qs}` : ''}`;
+  };
+
   return (
     <>
-      <ScreenHeading>Transactions</ScreenHeading>
+      <h1 className="text-metric font-semibold tracking-tight text-text">Transactions</h1>
 
-      <nav className="mb-4 flex gap-2" aria-label="Filter">
-        <Link
-          href="/transactions"
-          aria-current={onlyUncategorized ? undefined : 'page'}
-          className={`rounded-lg border px-3 py-1.5 text-label font-medium ${
-            onlyUncategorized
-              ? 'border-border bg-card text-text-muted'
-              : 'border-border bg-card-active text-text'
-          }`}
-        >
-          All {counts?.total ?? 0}
-        </Link>
-        <Link
-          href="/transactions?filter=uncategorized"
-          aria-current={onlyUncategorized ? 'page' : undefined}
-          className={`rounded-lg border px-3 py-1.5 text-label font-medium ${
-            onlyUncategorized
-              ? 'border-border bg-card-active text-text'
-              : 'border-border bg-card text-text-muted'
-          }`}
-        >
-          Uncategorized {counts?.uncategorized ?? 0}
-        </Link>
+      <form action="/transactions" className="mt-4" role="search">
+        {params.filter && <input type="hidden" name="filter" value={params.filter} />}
+        {accountId && <input type="hidden" name="account" value={accountId} />}
+        <input
+          type="search"
+          name="q"
+          defaultValue={query ?? ''}
+          placeholder="Search"
+          enterKeyHint="search"
+          autoComplete="off"
+          className="h-10 w-full rounded-lg bg-card px-3 text-body text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-brand/60"
+        />
+      </form>
+
+      <nav className="mt-3 flex flex-wrap gap-2" aria-label="Filter">
+        <Chip href={href({ filter: null })} active={!onlyUncategorized}>
+          All
+        </Chip>
+        {(counts?.uncategorized ?? 0) > 0 || onlyUncategorized ? (
+          <Chip href={href({ filter: 'uncategorized' })} active={onlyUncategorized}>
+            Needs category {counts?.uncategorized ?? 0}
+          </Chip>
+        ) : null}
+        {accountName && (
+          <Chip href={href({ account: null })} active clearable>
+            {accountName}
+          </Chip>
+        )}
       </nav>
 
-      {rows.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card px-5 py-8">
-          <h2 className="text-body font-medium">
-            {onlyUncategorized ? 'Nothing needs a category' : 'No transactions'}
-          </h2>
-          <p className="mt-2 text-body leading-relaxed text-text-secondary">
-            {onlyUncategorized
-              ? 'Every transaction has been classified.'
-              : 'Connect an institution with transaction history, then sync.'}
-          </p>
-        </div>
+      {days.length === 0 ? (
+        <p className="mt-16 text-center text-body text-text-secondary">
+          {query
+            ? `Nothing matches “${query}”`
+            : onlyUncategorized
+              ? 'Everything has a category'
+              : 'No transactions yet'}
+        </p>
       ) : (
-        <ul className="overflow-hidden rounded-xl border border-border bg-card">
-          {rows.map(({ txn, account, category }) => (
-            <li key={txn.id} className="border-b border-border last:border-b-0">
-              <Link
-                href={`/transactions/${txn.id}`}
-                className="flex items-baseline justify-between gap-4 px-5 py-3 transition-colors active:bg-card-active"
-              >
-              <span className="min-w-0">
-                <span className="block truncate text-body text-text">
-                  {txn.merchantName ?? txn.originalDescription}
-                  {txn.pending && <span className="text-warning"> · pending</span>}
-                </span>
-                <span className="mt-0.5 block truncate text-label text-text-muted">
-                  {txn.date} · {account.name}
-                  {category ? ` · ${category.name}` : ''}
-                  {txn.excludedFromSpending ? ' · excluded' : ''}
-                </span>
-              </span>
-              <Amount
-                minor={txn.amount}
-                currency={txn.currency}
-                signed
-                className={`shrink-0 text-body ${
-                  category?.kind === 'transfer' || category?.kind === 'uncategorized'
-                    ? 'text-text-secondary'
-                    : txn.amount > 0n
-                      ? 'text-positive'
-                      : 'text-text'
-                }`}
-              />
-              </Link>
-            </li>
+        <div className="mt-4">
+          {days.map((day) => (
+            <section key={day.date} aria-label={formatRelativeDay(day.date, today)}>
+              <h2 className="sticky top-[env(safe-area-inset-top)] z-10 -mx-5 bg-bg/90 px-6 pb-1.5 pt-4 text-[13px] font-medium text-text-secondary backdrop-blur-md">
+                {formatRelativeDay(day.date, today)}
+              </h2>
+              <ul className="divide-y divide-border overflow-hidden rounded-xl bg-card">
+                {day.rows.map(({ txn, account, category }) => {
+                  const neutral = category?.kind === 'transfer' || category?.kind === 'uncategorized' || category?.kind === 'reimbursement';
+                  return (
+                    <li key={txn.id}>
+                      <Link
+                        href={`/transactions/${txn.id}`}
+                        className="flex min-h-14 items-center gap-3 px-4 py-2.5 transition-colors hover:bg-card-active/60 active:bg-card-active"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-body text-text">
+                            {txn.merchantName ?? txn.originalDescription}
+                          </span>
+                          <span className="mt-0.5 block truncate text-[13px] text-text-muted">
+                            {txn.pending && <span className="text-text-secondary">Pending · </span>}
+                            {category?.kind === 'uncategorized' ? (
+                              <span className="text-warning">Needs category</span>
+                            ) : (
+                              category?.name
+                            )}
+                            {!accountId && ` · ${account.name}`}
+                            {txn.excludedFromSpending && category?.kind !== 'transfer' ? ' · Excluded' : ''}
+                          </span>
+                        </span>
+                        <span
+                          data-money
+                          className={`shrink-0 text-body ${
+                            neutral ? 'text-text-secondary' : txn.amount > 0n ? 'text-positive' : 'text-text'
+                          } ${txn.pending ? 'opacity-70' : ''}`}
+                        >
+                          {format({ minor: txn.amount, currency: txn.currency }, { signed: true })}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           ))}
-        </ul>
-      )}
 
-      <p className="mt-5 px-1 text-label leading-relaxed text-text-muted">
-        Newest 100. Money in is positive, money out is negative. Green marks income;
-        transfers and uncategorized rows are greyed because they count as neither income
-        nor spending. Editing categories and creating rules arrive with Settings.
-      </p>
+          {more && (
+            <Link
+              href={href({ limit: String(limit + PAGE) })}
+              scroll={false}
+              className="mt-4 flex h-11 items-center justify-center rounded-xl bg-card text-body text-text-secondary active:bg-card-active"
+            >
+              Show more
+            </Link>
+          )}
+        </div>
+      )}
     </>
+  );
+}
+
+function Chip({
+  href,
+  active,
+  clearable = false,
+  children,
+}: {
+  href: string;
+  active: boolean;
+  clearable?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      replace
+      aria-current={active ? 'page' : undefined}
+      className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors ${
+        active ? 'bg-card-active text-text' : 'bg-card text-text-muted active:text-text-secondary'
+      }`}
+    >
+      {children}
+      {clearable && (
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-label="Clear" className="text-text-muted">
+          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      )}
+    </Link>
   );
 }

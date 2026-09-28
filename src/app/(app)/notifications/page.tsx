@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { BackLink } from '@/components/BackLink';
 import { ScreenHeading } from '@/components/Placeholder';
 import { EnablePush } from '@/components/EnablePush';
 import { pushUnavailableReason } from '@/lib/notifications/push';
@@ -22,11 +22,7 @@ export default async function NotificationsPage() {
 
   return (
     <>
-      <p className="mb-4">
-        <Link href="/more" className="text-label text-text-muted">
-          ← More
-        </Link>
-      </p>
+      <BackLink href="/more">More</BackLink>
       <ScreenHeading>Notifications</ScreenHeading>
 
       {notes.length === 0 ? (
