@@ -28,6 +28,28 @@ describe('back-computing a balance', () => {
     ]);
   });
 
+  it('walks a credit card backwards as an amount owed, not an asset', () => {
+    // $1,284.31 owed today. Today brought a $50 purchase (Slope: -50, money
+    // out of the card) and yesterday a $500 payment (Slope: +500, into it).
+    // Before the purchase, $1,234.31 was owed; before the payment, $1,734.31.
+    const points = deriveBalanceHistory({
+      currentBalance: 128431n,
+      asOf: '2026-03-14',
+      from: '2026-03-12',
+      balanceIs: 'owed',
+      transactions: [
+        { date: '2026-03-14', amount: -5000n },
+        { date: '2026-03-13', amount: 50000n },
+      ],
+    });
+
+    expect(points).toEqual([
+      { date: '2026-03-12', balance: 173431n },
+      { date: '2026-03-13', balance: 123431n },
+      { date: '2026-03-14', balance: 128431n },
+    ]);
+  });
+
   it('includes a day’s own activity in that day’s closing balance', () => {
     const points = deriveBalanceHistory({
       currentBalance: 1000n,

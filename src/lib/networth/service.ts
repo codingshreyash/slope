@@ -166,6 +166,7 @@ export async function getNetWorthSeries(
         asOf: today,
         from: earliest,
         transactions: accountTxns,
+        balanceIs: role === 'liability' ? 'owed' : 'asset',
       })) {
         balances.set(point.date, point.balance);
       }
