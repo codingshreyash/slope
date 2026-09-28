@@ -258,6 +258,11 @@ export interface FormatOptions {
   readonly compactCents?: boolean;
   /** Always render a leading + for positive values. */
   readonly signed?: boolean;
+  /**
+   * From a million up, "$1.24M". Below that the whole-dollar figure is short
+   * enough to read and more exact, so it is left alone.
+   */
+  readonly compact?: boolean;
   readonly locale?: string;
 }
 
@@ -267,9 +272,27 @@ export interface FormatOptions {
  * precision is lost even for amounts beyond Number.MAX_SAFE_INTEGER.
  */
 export function format(a: Money, opts: FormatOptions = {}): string {
-  const { compactCents = false, signed = false, locale = 'en-US' } = opts;
+  const { compactCents = false, signed = false, compact = false, locale = 'en-US' } = opts;
   const exp = exponentOf(a.currency);
   const neg = a.minor < 0n;
+  /*
+   * A real minus sign, not a hyphen: it is the width of the plus sign, so a
+   * column of signed amounts stays aligned, and it does not break a line.
+   */
+  const sign = neg ? '\u2212' : signed && a.minor > 0n ? '+' : '';
+
+  const unit = 10n ** BigInt(exp);
+  const magnitude = neg ? -a.minor : a.minor;
+  if (compact && magnitude >= 1_000_000n * unit) {
+    // Hundredths of a million, rounded half up, from the exact integer.
+    const step = 10_000n * unit;
+    const hundredths = (magnitude + step / 2n) / step;
+    const text = `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')}`;
+    const symbol = new Intl.NumberFormat(locale, { style: 'currency', currency: a.currency })
+      .formatToParts(0)
+      .find((p) => p.type === 'currency')?.value ?? a.currency;
+    return `${sign}${symbol}${text}M`;
+  }
 
   let minor = neg ? -a.minor : a.minor;
   if (compactCents && exp > 0) {
@@ -291,7 +314,6 @@ export function format(a: Money, opts: FormatOptions = {}): string {
   }).format(BigInt(intDigits) as unknown as number);
 
   const withFraction = fracDigits ? insertFraction(grouped, fracDigits, locale) : grouped;
-  const sign = neg ? '-' : signed && a.minor > 0n ? '+' : '';
   return sign + withFraction;
 }
 

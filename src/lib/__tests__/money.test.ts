@@ -178,7 +178,7 @@ describe('display', () => {
   it('formats with grouping', () => {
     expect(format(usd(9124000))).toBe('$91,240.00');
     expect(format(usd(9124000), { compactCents: true })).toBe('$91,240');
-    expect(format(usd(-48200))).toBe('-$482.00');
+    expect(format(usd(-48200))).toBe('\u2212$482.00');
     expect(format(usd(184200), { signed: true, compactCents: true })).toBe('+$1,842');
     expect(format(zero('USD'))).toBe('$0.00');
   });
@@ -186,6 +186,14 @@ describe('display', () => {
   it('rounds when hiding cents rather than truncating', () => {
     expect(format(usd(99999), { compactCents: true })).toBe('$1,000');
     expect(format(usd(99949), { compactCents: true })).toBe('$999');
+  });
+
+  it('compacts from a million up, exactly', () => {
+    expect(format(usd(124_482_300), { compact: true })).toBe('$1.24M');
+    expect(format(usd(124_500_000), { compact: true })).toBe('$1.25M');
+    expect(format(usd(-250_000_000), { compact: true })).toBe('\u2212$2.50M');
+    // Below a million the whole figure is shorter to read than to decode.
+    expect(format(usd(98_765_400), { compact: true, compactCents: true })).toBe('$987,654');
   });
 
   it('formats large values without float drift', () => {
