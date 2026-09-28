@@ -130,7 +130,7 @@ export function TrajectoryChart({
   );
 
   return (
-    <div className="relative">
+    <div className="relative" data-owns-horizontal-drag>
     <svg
       ref={svgRef}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}

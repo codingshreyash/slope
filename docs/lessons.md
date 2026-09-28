@@ -1,0 +1,23 @@
+# Lessons
+
+Bugs and traps that could recur. Short, and only what would be easy to repeat.
+
+- **A liability's balance walks backwards the other way.** Credit balances are stored
+  as a positive amount owed, so a purchase (Slope amount negative) *raises* the balance.
+  Deriving history as if it were cash mirrors the card around today. Anything that
+  reconstructs or projects a balance must know which way the account's sign runs.
+- **Batch upserts must set from `excluded`.** `onConflictDoUpdate({ set: { x: batch[0].x } })`
+  stamps one row's value onto every conflicting row. Use ``sql`excluded.x` ``.
+- **A median describes a series, not the next charge.** After a price change the old
+  price can stay the majority for months. Quote the settled latest level.
+- **Plot time on the x axis, not the index.** Evenly spaced points hide missing days
+  and stretch the rest of the chart. Break the line where a day is missing.
+- **A drag-to-inspect chart must opt out of tab swiping.** It is not a scroll
+  container, so SwipeTabs cannot tell it apart; mark it `data-owns-horizontal-drag`.
+- **Compare like with like.** An annualised rate (XIRR) beside period returns reads
+  as a contradiction. Returns shown together must cover the same window and unit.
+- **"Updated just now" must be true of the page, not of one connection.** Summaries
+  of freshness must surface the stalest connection, not the freshest.
+- **Next 16 writes `AGENTS.md` and `CLAUDE.md` on `next dev`** unless
+  `agentRules: false` is set. Never stage with `git add -A`.
+- **In Playwright, `a[href=...]` also matches the bottom nav.** Scope selectors to `main`.
