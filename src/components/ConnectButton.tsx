@@ -62,7 +62,7 @@ export function ConnectButton({
   const classes =
     variant === 'primary'
       ? 'w-full rounded-lg bg-brand px-4 py-3 text-body font-medium text-on-brand'
-      : 'rounded-lg border border-border bg-card-active px-3 py-1.5 text-label font-medium text-text';
+      : 'inline-flex h-9 items-center rounded-full bg-card-active px-4 text-[13px] font-medium text-text';
 
   return (
     <div>
@@ -75,7 +75,7 @@ export function ConnectButton({
         {busy ? 'Connecting…' : label}
       </button>
       {error && (
-        <p role="alert" className="mt-2 text-label text-negative">
+        <p role="alert" className="mt-2 text-[13px] text-negative">
           {error}
         </p>
       )}

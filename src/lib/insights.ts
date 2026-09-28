@@ -38,6 +38,8 @@ export interface SyncStatus {
   /** Most recent successful sync across connections. */
   lastSynced: Date | null;
   connections: number;
+  /** Connections that cannot currently update. */
+  unhealthy: number;
 }
 
 export async function getSyncStatus(): Promise<SyncStatus> {
@@ -45,9 +47,14 @@ export async function getSyncStatus(): Promise<SyncStatus> {
     .select({
       last: sql<Date | null>`max(${plaidItems.lastSuccessfulSync})`,
       n: sql<number>`count(*)::int`,
+      unhealthy: sql<number>`count(*) filter (where ${plaidItems.status} <> 'active')::int`,
     })
     .from(plaidItems);
-  return { lastSynced: row?.last ? new Date(row.last) : null, connections: row?.n ?? 0 };
+  return {
+    lastSynced: row?.last ? new Date(row.last) : null,
+    connections: row?.n ?? 0,
+    unhealthy: row?.unhealthy ?? 0,
+  };
 }
 
 export async function getInsights(opts: {

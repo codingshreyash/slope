@@ -83,3 +83,39 @@ export function formatPercent(fraction: number, { signed = false } = {}): string
   const sign = isZero ? '' : fraction < 0 ? '−' : signed ? '+' : '';
   return `${sign}${rounded}%`;
 }
+
+/**
+ * What kind of account this is, in the words a person would use. Plaid's own
+ * vocabulary ("depository", "brokerage") is for machines.
+ */
+export function accountKind(type: string, subtype: string | null): string {
+  const sub = subtype?.toLowerCase() ?? '';
+  const named: Record<string, string> = {
+    checking: 'Checking',
+    savings: 'Savings',
+    'money market': 'Money market',
+    cd: 'CD',
+    'credit card': 'Credit card',
+    paypal: 'PayPal',
+    '401k': '401(k)',
+    '403b': '403(b)',
+    ira: 'IRA',
+    roth: 'Roth IRA',
+    'roth 401k': 'Roth 401(k)',
+    hsa: 'HSA',
+    '529': '529 plan',
+    brokerage: 'Brokerage',
+    mortgage: 'Mortgage',
+    student: 'Student loan',
+    auto: 'Auto loan',
+  };
+  if (named[sub]) return named[sub];
+  const byType: Record<string, string> = {
+    depository: 'Cash',
+    credit: 'Credit',
+    loan: 'Loan',
+    investment: 'Investments',
+    brokerage: 'Brokerage',
+  };
+  return byType[type] ?? 'Account';
+}

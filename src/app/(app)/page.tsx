@@ -72,8 +72,18 @@ export default async function HomePage({
 
   return (
     <>
+      {/*
+        "Updated just now" would be true of one connection and false of the
+        page when another has stopped updating, so a broken one is named here.
+      */}
       <p className="mb-4 text-[13px] text-text-muted">
-        {sync.lastSynced ? `Updated ${formatAgo(sync.lastSynced)}` : 'Not synced yet'}
+        {sync.lastSynced ? `Updated ${formatAgo(sync.lastSynced)}` : 'Not updated yet'}
+        {sync.unhealthy > 0 && (
+          <span className="text-warning">
+            {' '}
+            · {sync.unhealthy} {sync.unhealthy === 1 ? 'account is' : 'accounts are'} out of date
+          </span>
+        )}
       </p>
 
       <NetWorthHero {...hero} />
