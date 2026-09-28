@@ -214,6 +214,20 @@ describe('price changes', () => {
     expect(change?.to).toBe(999n);
   });
 
+  it('expects the new price once a rise has settled, not the historical median', () => {
+    // Eight months at $15.49, then three at $17.99. The median of everything
+    // is still $15.49, but that is no longer what the next charge will be.
+    const charges = [
+      ...series('2025-11-07', 30, -1549n, 8),
+      ...series('2026-07-05', 30, -1799n, 3),
+    ];
+    const result = detectRecurrence(charges);
+    expect(result.status).toBe('subscription');
+    if (result.status !== 'subscription') return;
+    expect(result.recurrence.expectedAmount).toBe(1799n);
+    expect(monthlyCost(result.recurrence)).toBe(1799n);
+  });
+
   it('ignores a one-off odd amount', () => {
     // A proration or partial refund is not a price change, and announcing one
     // would make the alert untrustworthy.

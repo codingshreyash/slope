@@ -163,11 +163,18 @@ export function detectRecurrence(charges: readonly Charge[]): DetectionResult {
     };
   }
 
+  /*
+   * The median describes the series; it does not say what the next charge
+   * will be. After a settled price change the old level can still be the
+   * majority, and the median would keep quoting a price nobody is paying.
+   */
+  const change = detectPriceChange(sorted);
+
   return {
     status: 'subscription',
     recurrence: {
       cadence,
-      expectedAmount: BigInt(Math.round(medianAmount)),
+      expectedAmount: change ? change.to : BigInt(Math.round(medianAmount)),
       intervalDays: Math.round(medianInterval),
       charges: sorted.length,
       firstCharge: sorted[0].date,
