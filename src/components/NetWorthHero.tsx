@@ -1,12 +1,8 @@
-'use client';
-
-import { useState } from 'react';
-import Link from 'next/link';
-import { TrajectoryChart, type ChartPoint } from './TrajectoryChart';
+import { ScrubHero, HeroLabel } from './ScrubHero';
 import { Delta } from './Delta';
 import { RangeTabs, rangePhrase } from './RangeTabs';
-import { format } from '@/lib/money';
 import { formatDay } from '@/lib/format';
+import type { ChartPoint } from './TrajectoryChart';
 import type { RangeKey } from '@/lib/networth/series';
 
 export interface HeroProps {
@@ -41,95 +37,44 @@ export interface HeroProps {
 /**
  * The net-worth hero (spec §5).
  *
- * Not a card: it is the page's subject, and a box around it would make it one
- * widget among several. Scrubbing the chart replaces the headline with the
- * value on that day — the chart has no axes, so this is how a past value is
- * read.
- *
  * The change is shown only when the period contains two observations. With
  * one there is no change to report, and "0.0%" would be a statement about a
  * yesterday Slope never saw.
  */
 export function NetWorthHero(props: HeroProps) {
-  const [scrubbed, setScrubbed] = useState<ChartPoint | null>(null);
-
-  const shown = scrubbed ? scrubbed.value : props.netWorthMinor;
   const since = props.coveredFrom ? formatDay(props.coveredFrom, props.today) : null;
-
   // Under about a month, or where history falls short of the range's name,
   // the dates say more than the name does.
   const period =
-    props.spanDays < 35 || !props.coversRange
-      ? `since ${since}`
-      : rangePhrase(props.range, since);
-
-  const label = (
-    <span className="inline-flex items-center gap-1 text-[13px] font-medium text-text-secondary">
-      Net worth
-      {props.linkToDetail && (
-        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden className="text-text-muted">
-          <path d="M8 5l5 5-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      )}
-    </span>
-  );
-
-  const figure = (
-    <p data-money className="mt-1 text-hero font-semibold tracking-tight text-text">
-      {format({ minor: BigInt(shown), currency: props.currency }, { compactCents: true })}
-    </p>
-  );
+    props.spanDays < 35 || !props.coversRange ? `since ${since}` : rangePhrase(props.range, since);
 
   return (
-    <section aria-label="Net worth">
-      {props.linkToDetail ? (
-        <Link href="/net-worth" className="block rounded-lg active:opacity-70">
-          {label}
-          {figure}
-        </Link>
-      ) : (
-        <>
-          {label}
-          {figure}
-        </>
-      )}
-
-      <p className="mt-1.5 h-5 text-[13px]">
-        {scrubbed ? (
-          <span className="text-text-secondary">{formatDay(scrubbed.date, props.today)}</span>
-        ) : props.changeAbsolute !== null ? (
+    <ScrubHero
+      label={<HeroLabel chevron={props.linkToDetail}>Net worth</HeroLabel>}
+      href={props.linkToDetail ? '/net-worth' : undefined}
+      valueMinor={props.netWorthMinor}
+      currency={props.currency}
+      today={props.today}
+      points={props.points}
+      change={
+        props.changeAbsolute !== null ? (
           <>
             <Delta minor={props.changeAbsolute} currency={props.currency} fraction={props.changeFraction} />{' '}
             <span className="text-text-muted">{period}</span>
           </>
         ) : (
           <span className="text-text-muted">No change to show yet</span>
-        )}
-      </p>
-
-      <div className="mt-5">
-        {props.points.length >= 2 ? (
-          <TrajectoryChart points={props.points} currency={props.currency} onScrub={setScrubbed} />
-        ) : (
-          /*
-            Short on purpose: this state lasts weeks after connecting an
-            investment account, so it sits in the hero without shouting. The
-            full explanation is on the Net Worth screen.
-          */
-          <p className="flex h-28 items-center justify-center rounded-lg border border-dashed border-border px-6 text-center text-[13px] leading-relaxed text-text-muted">
-            {props.limitingAccounts.length > 0
-              ? `The line starts once ${listAccounts(props.limitingAccounts)} ${
-                  props.limitingAccounts.length === 1 ? 'has' : 'have'
-                } a second day of history.`
-              : 'The line starts after a second day of history.'}
-          </p>
-        )}
-      </div>
-
-      <div className="mt-3">
-        <RangeTabs ranges={props.selectableRanges} current={props.range} basePath={props.basePath} />
-      </div>
-    </section>
+        )
+      }
+      empty={
+        props.limitingAccounts.length > 0
+          ? `The line starts once ${listAccounts(props.limitingAccounts)} ${
+              props.limitingAccounts.length === 1 ? 'has' : 'have'
+            } a second day of history.`
+          : 'The line starts after a second day of history.'
+      }
+      footer={<RangeTabs ranges={props.selectableRanges} current={props.range} basePath={props.basePath} />}
+    />
   );
 }
 

@@ -1,20 +1,27 @@
 import Link from 'next/link';
-import { Amount } from '@/components/Amount';
-import { Placeholder, ScreenHeading } from '@/components/Placeholder';
+import { ConnectButton } from '@/components/ConnectButton';
+import { Delta } from '@/components/Delta';
+import { ListGroup, ListRow } from '@/components/ListRow';
+import { RangeTabs, rangePhrase } from '@/components/RangeTabs';
+import { HeroLabel, ScrubHero } from '@/components/ScrubHero';
 import { getPortfolio } from '@/lib/portfolio/service';
 import { parseRange } from '@/lib/networth/hero';
-import { format } from '@/lib/money';
+import { format, type Money } from '@/lib/money';
+import { formatDay, formatPercent } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
+
+/** Below a year, an annual rate extrapolates noise; see portfolio/service.ts. */
+const ANNUALISE_FROM_DAYS = 365;
 
 /**
  * Portfolio (spec §7).
  *
- * Simple at the top, detail below. The headline is what the accounts are
- * worth; a return appears only when both ends of the period have a recorded
- * value, because the alternative — comparing today's balance against total
- * contributions — reports deposits as performance, which spec §7 forbids
- * explicitly.
+ * The question is "how are my investments doing", and the one number that
+ * answers it honestly is what the market did — value change with every dollar
+ * the owner put in or took out removed. It is the line under the headline. The
+ * ledger below shows the arithmetic, so a deposit visibly cannot pass for a
+ * gain: where it started, what was added, what the market did, where it is.
  */
 export default async function PortfolioPage({
   searchParams,
@@ -22,182 +29,148 @@ export default async function PortfolioPage({
   searchParams: Promise<{ range?: string }>;
 }) {
   const { range: rangeParam } = await searchParams;
-  const range = parseRange(rangeParam);
-  const view = await getPortfolio(range);
+  const view = await getPortfolio(parseRange(rangeParam));
 
   if (!view) {
     return (
-      <>
-        <ScreenHeading>Portfolio</ScreenHeading>
-        <Placeholder
-          title="No holdings"
-          body="Connect a brokerage or retirement account, then sync. Returns need contribution history to be honest about performance."
-        />
-      </>
+      <div className="flex min-h-[70dvh] flex-col justify-center">
+        <h1 className="text-metric font-semibold tracking-tight text-text">No investments yet</h1>
+        <p className="mt-2 max-w-sm text-body leading-relaxed text-text-secondary">
+          Connect a brokerage or retirement account to see what it is worth and how it is doing.
+        </p>
+        <div className="mt-6 max-w-sm">
+          <ConnectButton label="Connect an account" />
+        </div>
+      </div>
     );
   }
 
-  const net = view.contributions.minor + view.withdrawals.minor;
+  const { currency, today } = view;
+  const since = view.opening ? formatDay(view.opening.date, today) : null;
+  const period = view.windowDays < 35 ? `since ${since}` : rangePhrase(view.range, since);
+  const twr = view.timeWeighted.status === 'ok' ? view.timeWeighted.rate : null;
+  const added: Money = { minor: view.contributions.minor + view.withdrawals.minor, currency };
+  const m = (value: Money | bigint) =>
+    format(typeof value === 'bigint' ? { minor: value, currency } : value, { compactCents: true });
 
   return (
     <>
-      <ScreenHeading>Portfolio</ScreenHeading>
+      <ScrubHero
+        label={<HeroLabel>Portfolio</HeroLabel>}
+        valueMinor={view.totalValue.minor.toString()}
+        currency={currency}
+        today={today}
+        points={view.series}
+        change={
+          view.gain ? (
+            <>
+              <Delta minor={view.gain.minor} currency={currency} fraction={twr} />{' '}
+              <span className="text-text-muted">from the market, {period}</span>
+            </>
+          ) : (
+            <span className="text-text-muted">Return appears after a second day of values</span>
+          )
+        }
+        empty="The line starts after a second day of values."
+        footer={<RangeTabs ranges={view.selectableRanges} current={view.range} basePath="/portfolio" />}
+      />
 
-      <section className="rounded-xl border border-border bg-card px-5 py-6">
-        <h2 className="text-label uppercase tracking-wider text-text-muted">Value</h2>
-        <p data-money className="mt-2 text-hero font-semibold tracking-tight text-text">
-          {format(view.totalValue)}
-        </p>
-
-        {view.personal.status === 'ok' ? (
-          <p className="mt-2 text-label">
-            <span className={view.personal.rate >= 0 ? 'text-positive' : 'text-negative'}>
-              {(view.personal.rate * 100).toFixed(2)}% your return
-            </span>
-            <span className="text-text-muted"> · money-weighted</span>
-          </p>
-        ) : (
-          <p className="mt-2 text-label text-text-muted">Return not available for this period</p>
-        )}
-
-        <dl className="mt-5 space-y-3 border-t border-border pt-4 text-body">
-          <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-text-muted">You</dt>
-            <dd className="text-text">
-              {view.timeWeighted.status === 'ok'
-                ? `${(view.timeWeighted.rate * 100).toFixed(2)}%`
-                : '—'}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-text-muted">{view.benchmark.label}</dt>
-            <dd className="text-text">
-              {'rate' in view.benchmark ? `${(view.benchmark.rate * 100).toFixed(2)}%` : '—'}
-            </dd>
-          </div>
-        </dl>
-
-        {view.selectableRanges.length > 1 && (
-        <nav className="mt-4 flex gap-1" aria-label="Time range">
-          {view.selectableRanges.map((key) => (
-            <Link
-              key={key}
-              href={`/portfolio?range=${key}`}
-              aria-current={key === view.range ? 'page' : undefined}
-              className={`flex-1 rounded-md px-2 py-1.5 text-center text-label font-medium transition-colors ${
-                key === view.range
-                  ? 'bg-card-active text-text'
-                  : 'text-text-muted active:text-text-secondary'
-              }`}
-            >
-              {key}
-            </Link>
-          ))}
-        </nav>
-        )}
-      </section>
-
-      {view.returnBlocked && (
-        <section className="mt-4 rounded-xl border border-border bg-card px-5 py-4">
-          <h2 className="text-body font-medium text-text">Why there is no return figure</h2>
-          <p className="mt-2 text-body leading-relaxed text-text-secondary">
-            {view.returnBlocked}
-          </p>
-          <p className="mt-2 text-body leading-relaxed text-text-secondary">
-            Slope will not divide today’s value by what you put in and call the difference
-            performance — that counts an account you already held, and every deposit, as gains.
-          </p>
-        </section>
+      {view.opening && view.closing && view.gain && (
+        <div className="mt-8">
+          <ListGroup title={`Since ${since}`}>
+            <ListRow title="Started at" value={m(view.opening.value)} />
+            <ListRow
+              title={added.minor < 0n ? 'You took out' : 'You added'}
+              detail={
+                view.withdrawals.minor !== 0n
+                  ? `${m(view.contributions)} in, ${m(-view.withdrawals.minor)} out`
+                  : undefined
+              }
+              value={format(added, { compactCents: true, signed: true })}
+            />
+            <ListRow
+              title="Market"
+              detail="Gains, losses and dividends"
+              value={<Delta minor={view.gain.minor} currency={currency} />}
+            />
+            <ListRow title={<span className="font-medium">Now</span>} value={<span className="font-medium">{m(view.closing.value)}</span>} />
+          </ListGroup>
+        </div>
       )}
 
-      <section className="mt-4 rounded-xl border border-border bg-card px-5 py-5">
-        <h2 className="text-body font-medium text-text">Contributions and withdrawals</h2>
-        <dl className="mt-3 space-y-3 text-body">
-          <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-text-muted">Contributed</dt>
-            <dd className="text-text">
-              <Amount minor={view.contributions.minor} currency={view.currency} />
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-text-muted">Withdrawn</dt>
-            <dd className="text-text">
-              <Amount
-                minor={view.withdrawals.minor === 0n ? 0n : -view.withdrawals.minor}
-                currency={view.currency}
+      {twr !== null && (
+        <div className="mt-8">
+          <ListGroup
+            title="Compared with the market"
+          >
+            <ListRow title="Your investments" value={formatPercent(twr, { signed: true })} />
+            <ListRow
+              title="S&P 500"
+              detail={'unavailable' in view.benchmark ? view.benchmark.unavailable : undefined}
+              value={'rate' in view.benchmark ? formatPercent(view.benchmark.rate, { signed: true }) : '—'}
+            />
+            {view.windowDays >= ANNUALISE_FROM_DAYS && view.personal.status === 'ok' && (
+              <ListRow
+                title="Your annual return"
+                detail="Weighted by when you added money"
+                value={formatPercent(view.personal.rate, { signed: true })}
               />
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-4 border-t border-border pt-3">
-            <dt className="text-text-muted">Net added</dt>
-            <dd className="text-text">
-              <Amount minor={net} currency={view.currency} />
-            </dd>
-          </div>
-        </dl>
-        <p className="mt-3 text-label leading-relaxed text-text-muted">
-          Money you moved in and out — never performance. Buys, sells, dividends and fees are
-          the account doing its job and are excluded.
-        </p>
-      </section>
+            )}
+          </ListGroup>
+          <p className="mt-2 px-1 text-[13px] leading-relaxed text-text-muted">
+            Both measured {period}, with deposits and withdrawals taken out.
+          </p>
+        </div>
+      )}
 
-      <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
-        <header className="border-b border-border px-5 py-4">
-          <h2 className="text-body font-medium text-text">Allocation</h2>
-        </header>
-        <ul>
-          {view.allocation.map((slice) => (
-            <li
+      <div className="mt-8">
+        <ListGroup title="Allocation">
+          <div className="px-4 pb-1 pt-4">
+            <div className="flex h-2 overflow-hidden rounded-full bg-card-active" aria-hidden>
+              {view.allocation.map((slice, i) => (
+                <span
+                  key={slice.bucket}
+                  className="h-full bg-brand"
+                  style={{ width: `${slice.fraction * 100}%`, opacity: 1 - i * 0.2, marginRight: 2 }}
+                />
+              ))}
+            </div>
+          </div>
+          {view.allocation.map((slice, i) => (
+            <ListRow
               key={slice.bucket}
-              className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 last:border-b-0"
-            >
-              <span className="text-body text-text">{slice.bucket}</span>
-              <span className="shrink-0 text-right">
-                <Amount
-                  minor={slice.value.minor}
-                  currency={slice.value.currency}
-                  className="block text-body text-text"
-                />
-                <span data-money className="mt-0.5 block text-label text-text-muted">
-                  {(slice.fraction * 100).toFixed(1)}%
-                </span>
-              </span>
-            </li>
+              leading={<span aria-hidden className="size-2 shrink-0 rounded-full bg-brand" style={{ opacity: 1 - i * 0.2 }} />}
+              title={slice.bucket}
+              value={formatPercent(slice.fraction)}
+              valueDetail={m(slice.value)}
+            />
           ))}
-        </ul>
-        <p className="border-t border-border px-5 py-3 text-label leading-relaxed text-text-muted">
-          Grouped by security type. Your institutions do not report whether an equity is
-          domestic or international, so Slope does not split them that way.
-        </p>
-      </section>
+        </ListGroup>
+      </div>
 
-      <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
-        <header className="border-b border-border px-5 py-4">
-          <h2 className="text-body font-medium text-text">Accounts</h2>
-        </header>
-        <ul>
+      <div className="mt-8">
+        <ListGroup title="Accounts">
           {view.accounts.map((account) => (
-            <li key={account.id}>
-              <Link
-                href={`/portfolio/${account.id}`}
-                className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 transition-colors last:border-b-0 active:bg-card-active"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-body text-text">{account.name}</span>
-                  <span className="mt-0.5 block truncate text-label text-text-muted">
-                    {account.institutionName}
-                  </span>
-                </span>
-                <Amount
-                  minor={account.value?.minor ?? null}
-                  currency={view.currency}
-                  className="shrink-0 text-body text-text"
-                />
-              </Link>
-            </li>
+            <ListRow
+              key={account.id}
+              href={`/portfolio/${account.id}`}
+              title={account.name}
+              detail={account.institutionName}
+              value={account.value ? m(account.value) : '—'}
+            />
           ))}
-        </ul>
-      </section>
+        </ListGroup>
+      </div>
+
+      {view.returnBlocked && (
+        <p className="mt-6 px-1 text-[13px] leading-relaxed text-text-muted">
+          A return needs a recorded value at both ends of the period. Slope records one every day,
+          and cannot work out what the accounts were worth before it first saw them.{' '}
+          <Link href="/net-worth" className="text-text-secondary underline underline-offset-2">
+            About history
+          </Link>
+        </p>
+      )}
     </>
   );
 }
