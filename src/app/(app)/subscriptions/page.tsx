@@ -1,16 +1,20 @@
-import { Amount } from '@/components/Amount';
-import { Placeholder, ScreenHeading } from '@/components/Placeholder';
+import { BackLink } from '@/components/BackLink';
+import { HeroLabel } from '@/components/ScrubHero';
+import { ListGroup, ListRow } from '@/components/ListRow';
 import { listSubscriptions } from '@/lib/subscriptions/service';
-import { sum, zero, type Money } from '@/lib/money';
+import { format } from '@/lib/money';
+import { env } from '@/lib/env';
+import { todayInTimeZone } from '@/lib/dates';
+import { formatDay } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
 const CADENCE_LABEL: Record<string, string> = {
-  weekly: 'weekly',
-  biweekly: 'every two weeks',
-  monthly: 'monthly',
-  quarterly: 'quarterly',
-  annual: 'yearly',
+  weekly: 'Weekly',
+  biweekly: 'Every two weeks',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  annual: 'Yearly',
 };
 
 /**
@@ -19,123 +23,95 @@ const CADENCE_LABEL: Record<string, string> = {
  * Deliberately quiet. Slope reports a recurring commitment only when the
  * charges arrive on a real schedule at a stable price, in a category that can
  * hold a subscription. Rent, loan payments and a daily coffee habit all repeat;
- * none of them belong here.
+ * none of them belong here. Listed in the order they will next charge.
  */
 export default async function SubscriptionsPage() {
+  const today = todayInTimeZone(env().SLOPE_TZ);
   const subs = await listSubscriptions();
-  const active = subs.filter((s) => s.status === 'active');
+  const active = subs
+    .filter((s) => s.status === 'active')
+    .sort((a, b) => (a.nextExpectedDate ?? '9999').localeCompare(b.nextExpectedDate ?? '9999'));
   const lapsed = subs.filter((s) => s.status !== 'active');
 
   if (subs.length === 0) {
     return (
       <>
-        <ScreenHeading>Subscriptions</ScreenHeading>
-        <Placeholder
-          title="No subscriptions detected"
-          body="Slope reports a subscription only when charges arrive on a real schedule at a
-                stable price. Things that merely repeat — rent, loan payments, a regular coffee —
-                are not subscriptions, and it would rather miss one than invent one."
-        />
-        <p className="mt-5 px-1 text-label leading-relaxed text-text-muted">
-          If you expect to see something here, it is most likely billed to a card that is not
-          connected.
+        <BackLink href="/more">More</BackLink>
+        <h1 className="text-metric font-semibold tracking-tight text-text">Subscriptions</h1>
+        <p className="mt-16 text-center text-body text-text">None found yet</p>
+        <p className="mx-auto mt-1 max-w-xs text-center text-[13px] leading-relaxed text-text-muted">
+          A subscription shows up after three charges on a regular schedule. Rent and bills are
+          left out.
         </p>
       </>
     );
   }
 
   const currency = subs[0].currency;
-  const monthlyTotal: Money =
-    active.length > 0
-      ? sum(active.map((s) => ({ minor: s.monthly, currency })), currency)
-      : zero(currency);
+  const monthly = active.reduce((acc, s) => acc + s.monthly, 0n);
+  const m = (minor: bigint) => format({ minor, currency });
 
   return (
     <>
-      <ScreenHeading>Subscriptions</ScreenHeading>
+      <BackLink href="/more">More</BackLink>
 
-      <section className="rounded-xl border border-border bg-card px-5 py-6">
-        <h2 className="text-label uppercase tracking-wider text-text-muted">Per month</h2>
-        <p data-money className="mt-2 text-hero font-semibold tracking-tight text-text">
-          <Amount minor={monthlyTotal.minor} currency={currency} />
+      <section>
+        <HeroLabel>Subscriptions</HeroLabel>
+        <p data-money className="mt-1 text-hero font-semibold tracking-tight text-text">
+          {m(monthly)}
+          <span className="text-metric font-medium text-text-muted"> /mo</span>
         </p>
-        <p className="mt-2 text-label text-text-muted">
-          {active.length} active · <Amount minor={monthlyTotal.minor * 12n} currency={currency} />{' '}
-          a year
+        <p className="mt-1.5 text-[13px] text-text-muted">
+          {active.length} active · {format({ minor: monthly * 12n, currency }, { compactCents: true })} a year
         </p>
       </section>
 
       {active.length > 0 && (
-        <ul className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
-          {active.map((sub) => (
-            <li
-              key={sub.id}
-              className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 last:border-b-0"
-            >
-              <span className="min-w-0">
-                <span className="block truncate text-body text-text">{sub.merchant}</span>
-                <span className="mt-0.5 block truncate text-label text-text-muted">
-                  {CADENCE_LABEL[sub.cadence] ?? sub.cadence}
-                  {sub.nextExpectedDate ? ` · next ${sub.nextExpectedDate}` : ''}
-                  {` · ${sub.charges} charges`}
-                </span>
-                {sub.previousAmount !== null && (
-                  <span className="mt-1 block text-label text-warning">
-                    Price changed from{' '}
-                    <Amount minor={sub.previousAmount} currency={sub.currency} /> to{' '}
-                    <Amount minor={sub.expectedAmount} currency={sub.currency} />
-                    {sub.priceChangedAt ? ` on ${sub.priceChangedAt}` : ''}
-                  </span>
-                )}
-              </span>
-              <Amount
-                minor={sub.expectedAmount}
-                currency={sub.currency}
-                className="shrink-0 text-body text-text"
-              />
-            </li>
-          ))}
-        </ul>
+        <div className="mt-8">
+          <ListGroup title="Upcoming">
+            {active.map((sub) => {
+              const rose = sub.previousAmount !== null && sub.expectedAmount > sub.previousAmount;
+              return (
+                <ListRow
+                  key={sub.id}
+                  title={sub.merchant}
+                  detail={`${CADENCE_LABEL[sub.cadence] ?? sub.cadence}${
+                    sub.nextExpectedDate ? ` · next ${formatDay(sub.nextExpectedDate, today)}` : ''
+                  }`}
+                  value={m(sub.expectedAmount)}
+                  valueDetail={
+                    sub.previousAmount !== null ? (
+                      <span className={rose ? 'text-warning' : undefined}>was {m(sub.previousAmount)}</span>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </ListGroup>
+        </div>
       )}
 
       {lapsed.length > 0 && (
-        <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
-          <header className="border-b border-border px-5 py-4">
-            <h2 className="text-body font-medium text-text">Not seen recently</h2>
-          </header>
-          <ul>
+        <div className="mt-8">
+          <ListGroup title="Not charged recently">
             {lapsed.map((sub) => (
-              <li
+              <ListRow
                 key={sub.id}
-                className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 last:border-b-0"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-body text-text-secondary">
-                    {sub.merchant}
-                  </span>
-                  <span className="mt-0.5 block text-label text-text-muted">
-                    was {CADENCE_LABEL[sub.cadence] ?? sub.cadence}
-                  </span>
-                </span>
-                <Amount
-                  minor={sub.expectedAmount}
-                  currency={sub.currency}
-                  className="shrink-0 text-body text-text-muted"
-                />
-              </li>
+                title={<span className="text-text-secondary">{sub.merchant}</span>}
+                detail={`Last charged ${formatDay(sub.lastCharge, today)}`}
+                value={<span className="text-text-muted">{m(sub.expectedAmount)}</span>}
+              />
             ))}
-          </ul>
-          <p className="border-t border-border px-5 py-3 text-label leading-relaxed text-text-muted">
-            More than a full billing cycle has passed with no charge. Possibly cancelled — Slope
-            does not assume either way.
+          </ListGroup>
+          <p className="mt-2 px-1 text-[13px] leading-relaxed text-text-muted">
+            Possibly cancelled. More than a billing cycle has passed without a charge.
           </p>
-        </section>
+        </div>
       )}
 
-      <p className="mt-5 px-1 text-label leading-relaxed text-text-muted">
-        Detected from your transactions, not from a list of known services. Rent, loan payments
-        and regular purchases repeat but are not subscriptions, so they are excluded by category
-        even when the numbers look identical.
+      <p className="mt-6 px-1 text-[13px] leading-relaxed text-text-muted">
+        Found from charges on a regular schedule, not a list of services. Rent and bills are left
+        out.
       </p>
     </>
   );

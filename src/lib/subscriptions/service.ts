@@ -149,6 +149,7 @@ export interface SubscriptionView {
   priceChangedAt: FinancialDate | null;
   charges: number;
   categoryName: string | null;
+  lastCharge: FinancialDate;
 }
 
 export async function listSubscriptions(): Promise<SubscriptionView[]> {
@@ -188,5 +189,6 @@ export async function listSubscriptions(): Promise<SubscriptionView[]> {
     priceChangedAt: sub.priceChangedAt,
     charges: byId.get(sub.id) ?? 0,
     categoryName,
+    lastCharge: sub.lastCharge,
   }));
 }
