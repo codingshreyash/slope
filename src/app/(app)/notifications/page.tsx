@@ -22,7 +22,7 @@ export default async function NotificationsPage() {
 
   return (
     <>
-      <BackLink href="/more">More</BackLink>
+      <BackLink href="/settings">Settings</BackLink>
       <ScreenHeading>Notifications</ScreenHeading>
 
       {notes.length === 0 ? (

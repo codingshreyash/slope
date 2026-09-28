@@ -36,7 +36,7 @@ export default async function ImportPage({
 
   return (
     <>
-      <BackLink href="/more">More</BackLink>
+      <BackLink href="/settings">Settings</BackLink>
       <ScreenHeading>Import a statement</ScreenHeading>
 
       {done && (

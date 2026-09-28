@@ -1,20 +1,25 @@
 import { asc, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, institutions, plaidItems } from '@/db/schema';
-import { Amount } from '@/components/Amount';
+import { BackLink } from '@/components/BackLink';
 import { ConnectButton } from '@/components/ConnectButton';
+import { ListGroup, ListRow } from '@/components/ListRow';
 import { SyncButton } from '@/components/SyncButton';
-import { ScreenHeading } from '@/components/Placeholder';
 import { isPlaidConfigured } from '@/lib/plaid/client';
+import { roleOf } from '@/lib/networth/compute';
+import { format } from '@/lib/money';
+import { accountKind, formatAgo } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
-const STATUS_LABEL: Record<string, { text: string; className: string }> = {
-  active: { text: 'Connected', className: 'text-text-muted' },
-  reconnect_required: { text: 'Reconnect required', className: 'text-warning' },
-  revoked: { text: 'Disconnected', className: 'text-negative' },
-};
-
+/**
+ * Accounts: what is connected, whether it is healthy, and exact balances.
+ *
+ * This is the screen that answers "can I trust the numbers?", so every
+ * connection says when it last updated and a broken one says so first, with
+ * the one action that fixes it. Balances keep their cents here: this is where
+ * a figure gets checked against a bank statement.
+ */
 export default async function AccountsPage() {
   const items = await db
     .select({ item: plaidItems, institution: institutions })
@@ -25,134 +30,115 @@ export default async function AccountsPage() {
   const allAccounts = await db.select().from(accounts).orderBy(asc(accounts.name));
   const byItem = new Map<string, typeof allAccounts>();
   for (const account of allAccounts) {
-    {
-      const bucket = byItem.get(account.plaidItemId);
-      if (bucket) bucket.push(account);
-      else byItem.set(account.plaidItemId, [account]);
-    }
+    const bucket = byItem.get(account.plaidItemId);
+    if (bucket) bucket.push(account);
+    else byItem.set(account.plaidItemId, [account]);
   }
+
+  // Broken connections first: they are the reason to be on this screen.
+  const ordered = [...items].sort((a, b) => Number(a.item.status === 'active') - Number(b.item.status === 'active'));
+  const configured = isPlaidConfigured();
 
   return (
     <>
-      <div className="mb-5 flex items-baseline justify-between">
-        <ScreenHeading>Accounts</ScreenHeading>
-        {items.length > 0 && <SyncButton />}
+      <BackLink href="/more">More</BackLink>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-metric font-semibold tracking-tight text-text">Accounts</h1>
+        {items.length > 0 && configured && <SyncButton />}
       </div>
 
-      {!isPlaidConfigured() && (
-        <p className="mb-5 rounded-xl border border-border bg-card px-5 py-4 text-body text-warning">
-          Plaid is not configured. Add PLAID_CLIENT_ID and PLAID_SECRET to .env.local.
+      {!configured && (
+        <p className="mt-4 text-[13px] leading-relaxed text-text-muted">
+          Connecting and updating need Plaid keys: set PLAID_CLIENT_ID and PLAID_SECRET in
+          .env.local.
         </p>
       )}
 
       {items.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card px-5 py-8">
-          <h2 className="text-body font-medium">No institutions connected</h2>
-          <p className="mt-2 mb-5 text-body leading-relaxed text-text-secondary">
-            Connect a bank or brokerage to pull in balances, transactions and holdings.
-            Slope has read-only access and cannot move money.
+        <div className="mt-16 text-center">
+          <p className="text-body text-text">No accounts connected</p>
+          <p className="mx-auto mt-1 max-w-xs text-[13px] leading-relaxed text-text-muted">
+            Slope reads balances and transactions. It cannot move money.
           </p>
-          <ConnectButton />
+          <div className="mx-auto mt-6 max-w-xs">
+            <ConnectButton label="Connect an account" />
+          </div>
         </div>
       ) : (
-        <div className="space-y-4">
-          {items.map(({ item, institution }) => {
-            const status = STATUS_LABEL[item.status] ?? STATUS_LABEL.active;
+        <div className="mt-6 space-y-8">
+          {ordered.map(({ item, institution }) => {
             const rows = byItem.get(item.id) ?? [];
+            const healthy = item.status === 'active';
+            const updated = item.lastSuccessfulSync ? `Updated ${formatAgo(item.lastSuccessfulSync)}` : 'Not updated yet';
 
             return (
-              <section key={item.id} className="overflow-hidden rounded-xl border border-border bg-card">
-                <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
-                  <div>
-                    <h2 className="text-body font-medium text-text">{institution.name}</h2>
-                    <p className={`mt-0.5 text-label ${status.className}`}>
-                      {status.text}
-                      {item.errorCode ? ` · ${item.errorCode}` : ''}
-                      {item.lastSuccessfulSync
-                        ? ` · synced ${item.lastSuccessfulSync.toLocaleString('en-US', {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                          })}`
-                        : ' · never synced'}
+              <ListGroup
+                key={item.id}
+                title={institution.name}
+                action={
+                  <span className={`text-[13px] ${healthy ? 'text-text-muted' : 'text-warning'}`}>
+                    {healthy ? updated : item.status === 'revoked' ? 'Disconnected' : 'Needs reconnecting'}
+                  </span>
+                }
+              >
+                {!healthy && (
+                  <div className="px-4 py-3">
+                    <p className="text-[13px] leading-relaxed text-text-secondary">
+                      {institution.name} needs you to sign in again before Slope can update it.
+                      {item.lastSuccessfulSync && ` Last updated ${formatAgo(item.lastSuccessfulSync)}.`}
                     </p>
-                  </div>
-                  {item.status === 'active' ? (
-                    <div className="flex shrink-0 flex-col items-end gap-2">
-                      <SyncButton plaidItemId={item.id} />
-                      {/*
-                        Accounts skipped at link time can be added later without
-                        making a second connection to the same institution.
-                      */}
-                      <ConnectButton
-                        plaidItemId={item.id}
-                        accountSelection
-                        label="Add accounts"
-                        variant="secondary"
-                      />
+                    <div className="mt-3">
+                      <ConnectButton plaidItemId={item.id} label={`Reconnect ${institution.name}`} />
                     </div>
-                  ) : (
-                    <ConnectButton plaidItemId={item.id} label="Reconnect" variant="secondary" />
-                  )}
-                </header>
-
-                {rows.length === 0 ? (
-                  <p className="px-5 py-4 text-body text-text-muted">No accounts yet.</p>
-                ) : (
-                  <ul>
-                    {rows.map((account) => (
-                      <li
-                        key={account.id}
-                        className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 last:border-b-0"
-                      >
-                        <span className="min-w-0">
-                          {/* The name truncates; the mask does not, since it is
-                              how the account is told apart from its siblings. */}
-                          <span className="flex items-baseline gap-1 text-body text-text">
-                            <span className="truncate">{account.name}</span>
-                            {account.mask ? (
-                              <span className="shrink-0 text-text-muted">····{account.mask}</span>
-                            ) : null}
-                          </span>
-                          <span className="mt-0.5 block text-label text-text-muted">
-                            {account.type}
-                            {account.subtype ? ` · ${account.subtype}` : ''}
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-right">
-                          <Amount
-                            minor={account.currentBalance}
-                            currency={account.currency}
-                            className="block text-body text-text"
-                          />
-                          {account.availableBalance !== null &&
-                            account.availableBalance !== account.currentBalance && (
-                              <span className="mt-0.5 block text-label text-text-muted">
-                                <Amount
-                                  minor={account.availableBalance}
-                                  currency={account.currency}
-                                />{' '}
-                                available
-                              </span>
-                            )}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  </div>
                 )}
-              </section>
+
+                {rows.map((account) => {
+                  const owed = roleOf(account.type) === 'liability';
+                  const money = (minor: bigint | null) =>
+                    minor !== null && account.currency ? format({ minor, currency: account.currency }) : '—';
+                  return (
+                    <ListRow
+                      key={account.id}
+                      href={account.type === 'investment' ? `/portfolio/${account.id}` : `/transactions?account=${account.id}`}
+                      title={
+                        <>
+                          {account.name}
+                          {account.mask && <span className="text-text-muted"> ·{account.mask}</span>}
+                        </>
+                      }
+                      // The name often is the kind ("401(k)", "Savings"); say it once.
+                      detail={accountKind(account.type, account.subtype) === account.name ? undefined : accountKind(account.type, account.subtype)}
+                      value={money(account.currentBalance)}
+                      valueDetail={
+                        owed
+                          ? account.availableBalance !== null
+                            ? `owed · ${money(account.availableBalance)} left`
+                            : 'owed'
+                          : account.availableBalance !== null && account.availableBalance !== account.currentBalance
+                            ? `${money(account.availableBalance)} available`
+                            : undefined
+                      }
+                    />
+                  );
+                })}
+
+                {healthy && configured && (
+                  <div className="flex items-center justify-between gap-3 px-4 py-2">
+                    <ConnectButton plaidItemId={item.id} accountSelection label="Add accounts" variant="secondary" />
+                  </div>
+                )}
+              </ListGroup>
             );
           })}
 
-          <div className="pt-1">
-            <ConnectButton label="Connect another institution" />
-          </div>
+          {configured && (
+            <div>
+              <ConnectButton label="Connect another institution" variant="secondary" />
+            </div>
+          )}
         </div>
       )}
-
-      <p className="mt-5 px-1 text-label leading-relaxed text-text-muted">
-        Balances are shown exactly as the institution reports them — a credit-card balance is
-        an amount owed, not a negative asset. Net worth flips that sign once, on Home.
-      </p>
     </>
   );
 }

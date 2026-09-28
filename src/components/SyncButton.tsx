@@ -17,9 +17,9 @@ interface SyncResult {
 }
 
 /**
- * Manual sync, with a plain summary of what changed. Seeing "0 added" on a
- * second run is how the idempotency claim gets checked by eye, so the counts
- * are shown rather than swallowed.
+ * Manual sync, with a plain answer: up to date, how many new transactions, or
+ * which institution could not be reached. The detailed counts are in the
+ * response for anyone checking idempotency by hand.
  */
 export function SyncButton({ plaidItemId }: { plaidItemId?: string }) {
   const router = useRouter();
@@ -44,24 +44,14 @@ export function SyncButton({ plaidItemId }: { plaidItemId?: string }) {
       if (!response.ok) throw new Error(data.error ?? 'Sync failed.');
 
       const results = data.results ?? [];
+      const failed = results.filter((r) => r.failed);
+      const added = results.reduce((n, r) => n + (r.failed ? 0 : r.transactionsAdded), 0);
       setSummary(
-        results
-          .map((r) => {
-            if (r.failed) return `${r.institutionName}: could not sync — ${r.failed}`;
-            const parts = [
-              `${r.accountsSynced} account${r.accountsSynced === 1 ? '' : 's'}`,
-              `${r.transactionsAdded} new`,
-              `${r.transactionsUpdated} updated`,
-            ];
-            if (r.transactionsRemoved) parts.push(`${r.transactionsRemoved} removed`);
-            if (r.holdingsSynced) parts.push(`${r.holdingsSynced} holdings`);
-            if (r.cashFlowsSynced) parts.push(`${r.cashFlowsSynced} investment flows`);
-            if (r.skipped.length) parts.push(`no ${r.skipped.join(', ')}`);
-            return `${r.institutionName}: ${parts.join(' · ')}${
-              r.warnings.length ? ` — ${r.warnings.join(' ')}` : ''
-            }`;
-          })
-          .join('\n') || 'Nothing connected yet.',
+        failed.length > 0
+          ? `Could not update ${failed.map((r) => r.institutionName).join(' or ')}. Try again shortly.`
+          : added > 0
+            ? `${added} new transaction${added === 1 ? '' : 's'}`
+            : 'Up to date',
       );
       router.refresh();
     } catch (e) {
@@ -77,15 +67,15 @@ export function SyncButton({ plaidItemId }: { plaidItemId?: string }) {
         type="button"
         onClick={sync}
         disabled={busy}
-        className="rounded-lg border border-border bg-card-active px-3 py-1.5 text-label font-medium text-text transition-opacity active:opacity-80 disabled:opacity-50"
+        className="inline-flex h-9 items-center rounded-full bg-card px-4 text-[13px] font-medium text-text transition-opacity active:opacity-70 disabled:opacity-60"
       >
-        {busy ? 'Syncing…' : 'Sync'}
+        {busy ? 'Updating…' : 'Update now'}
       </button>
       {summary && (
-        <p className="mt-2 whitespace-pre-line text-label text-text-muted">{summary}</p>
+        <p role="status" className="mt-2 text-[13px] text-text-muted">{summary}</p>
       )}
       {error && (
-        <p role="alert" className="mt-2 text-label text-negative">
+        <p role="alert" className="mt-2 text-[13px] text-negative">
           {error}
         </p>
       )}

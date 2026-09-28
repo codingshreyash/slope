@@ -38,7 +38,7 @@ export default async function RulesPage() {
 
   return (
     <>
-      <BackLink href="/more">More</BackLink>
+      <BackLink href="/settings">Settings</BackLink>
       <ScreenHeading>Rules</ScreenHeading>
 
       {rules.length === 0 ? (
