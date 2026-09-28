@@ -8,6 +8,14 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const { sql } = await import('../src/db/index.js');
-await sql`TRUNCATE TABLE transactions, investment_holdings, securities, accounts, plaid_items, institutions CASCADE`;
+/*
+ * Derived tables too. account_snapshots has no foreign key to accounts, so
+ * leaving it behind orphans a chart's worth of balances that the next seed
+ * would silently merge with.
+ */
+await sql`TRUNCATE TABLE
+  transactions, transaction_splits, investment_holdings, investment_cash_flows,
+  securities, account_snapshots, subscriptions, subscription_charges, imports,
+  notifications, benchmark_prices, accounts, plaid_items, institutions CASCADE`;
 console.log('cleared all financial data');
 await sql.end();

@@ -14,7 +14,7 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:studio": "drizzle-kit studio",
     "icons": "tsx scripts/generate-icons.mts",
-    "dev:seed": "tsx scripts/dev-seed.mts",
+    "dev:seed": "tsx --tsconfig tsconfig.scripts.json scripts/dev-seed.mts",
     "dev:clear": "tsx scripts/dev-clear.mts",
     "dev:session": "tsx scripts/dev-session.mts",
     "plaid:setup": "tsx scripts/plaid-setup.mts",
