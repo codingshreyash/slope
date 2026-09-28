@@ -72,11 +72,22 @@ export interface PortfolioView {
    * picture for every button, and offering all of them says otherwise.
    */
   selectableRanges: RangeKey[];
+  /** First and last complete valuation in the window. */
+  opening: { date: FinancialDate; value: Money } | null;
+  closing: { date: FinancialDate; value: Money } | null;
+  /**
+   * What the investments earned in dollars: closing − opening − net money
+   * added. Exact, and the figure a deposit can never inflate.
+   */
+  gain: Money | null;
+  /** Days between opening and closing valuation. */
+  windowDays: number;
+  /** Complete daily valuations in the window, for the chart. */
+  series: { date: FinancialDate; value: string }[];
 }
 
-export async function getPortfolio(range: RangeKey): Promise<PortfolioView | null> {
+export async function getPortfolio(requested: RangeKey): Promise<PortfolioView | null> {
   const today = todayInTimeZone(env().SLOPE_TZ);
-  const from = rangeStart(range, today) ?? '1970-01-01';
 
   const holdingRows = await db
     .select({
@@ -133,6 +144,45 @@ export async function getPortfolio(range: RangeKey): Promise<PortfolioView | nul
 
   const investmentAccountIds = [...new Set(holdings.map((h) => h.accountId))];
 
+  // Portfolio valuations come from snapshots. Without one at the start of the
+  // period there is no opening value, and therefore no honest return.
+  const snapshots = await db
+    .select({
+      date: accountSnapshots.date,
+      total: sql<string>`sum(${accountSnapshots.balance})`,
+      accounts: sql<number>`count(*)::int`,
+    })
+    .from(accountSnapshots)
+    .where(
+      and(
+        inArray(accountSnapshots.accountId, investmentAccountIds),
+        lte(accountSnapshots.date, today),
+      ),
+    )
+    .groupBy(accountSnapshots.date)
+    .orderBy(asc(accountSnapshots.date));
+
+  // Only dates covering every investment account can be summed.
+  const complete = snapshots.filter((s) => s.accounts === investmentAccountIds.length);
+  const allValuations: Valuation[] = complete.map((s) => ({
+    date: s.date,
+    value: BigInt(s.total),
+  }));
+
+  /*
+   * The earliest complete valuation bounds every range. A range that reaches
+   * past it draws exactly what ALL draws, so it is not offered — and a request
+   * for one (including the YTD default) is answered as ALL, which is what it
+   * would have shown anyway. Answering it under its own name left no button
+   * highlighted.
+   */
+  const ranges = selectableRanges(allValuations[0]?.date ?? null, today);
+  const range: RangeKey = ranges.includes(requested) ? requested : 'ALL';
+  const from = rangeStart(range, today) ?? '1970-01-01';
+  const valuations = allValuations.filter((v) => v.date >= from);
+
+
+
   const flows = await db
     .select()
     .from(investmentCashFlows)
@@ -146,38 +196,6 @@ export async function getPortfolio(range: RangeKey): Promise<PortfolioView | nul
     .orderBy(asc(investmentCashFlows.date));
 
   const externalFlows = flows.filter((f) => f.flowType !== 'internal');
-  const contributions = externalFlows
-    .filter((f) => f.flowType === 'contribution')
-    .reduce((acc, f) => acc + f.amount, 0n);
-  const withdrawals = externalFlows
-    .filter((f) => f.flowType === 'withdrawal')
-    .reduce((acc, f) => acc + f.amount, 0n);
-
-  // Portfolio valuations come from snapshots. Without one at the start of the
-  // period there is no opening value, and therefore no honest return.
-  const snapshots = await db
-    .select({
-      date: accountSnapshots.date,
-      total: sql<string>`sum(${accountSnapshots.balance})`,
-      accounts: sql<number>`count(*)::int`,
-    })
-    .from(accountSnapshots)
-    .where(
-      and(
-        inArray(accountSnapshots.accountId, investmentAccountIds),
-        gte(accountSnapshots.date, from),
-        lte(accountSnapshots.date, today),
-      ),
-    )
-    .groupBy(accountSnapshots.date)
-    .orderBy(asc(accountSnapshots.date));
-
-  // Only dates covering every investment account can be summed.
-  const complete = snapshots.filter((s) => s.accounts === investmentAccountIds.length);
-  const valuations: Valuation[] = complete.map((s) => ({
-    date: s.date,
-    value: BigInt(s.total),
-  }));
 
   /*
    * Only flows inside the measured window count.
@@ -197,6 +215,32 @@ export async function getPortfolio(range: RangeKey): Promise<PortfolioView | nul
     openedOn && closedOn
       ? externalFlows.filter((f) => f.date > openedOn && f.date <= closedOn)
       : [];
+
+  /*
+   * The contributions shown are the ones inside the window, so that the
+   * opening value, what was added and what the market did sum to the closing
+   * value exactly. Counting flows from before the opening valuation here
+   * would make that reconciliation fail by exactly those flows.
+   */
+  const contributions = flowsInWindow
+    .filter((f) => f.flowType === 'contribution')
+    .reduce((acc, f) => acc + f.amount, 0n);
+  const withdrawals = flowsInWindow
+    .filter((f) => f.flowType === 'withdrawal')
+    .reduce((acc, f) => acc + f.amount, 0n);
+
+  const opening = valuations[0] ?? null;
+  const closing = valuations[valuations.length - 1] ?? null;
+  const gain =
+    opening && closing && valuations.length >= 2
+      ? investmentReturn({
+          startValue: opening.value,
+          endValue: closing.value,
+          contributions,
+          // Stored negative (money out); the formula takes a magnitude.
+          withdrawals: -withdrawals,
+        })
+      : null;
 
   const timeWeighted = timeWeightedReturn(
     valuations,
@@ -303,10 +347,12 @@ export async function getPortfolio(range: RangeKey): Promise<PortfolioView | nul
         ? { label: 'S&P 500', rate: benchmarkReturn.rate }
         : { label: 'S&P 500', unavailable: benchmarkReturn.reason },
     returnBlocked,
-    // The earliest complete valuation is what bounds every range here.
-    selectableRanges: selectableRanges(valuations[0]?.date ?? null, today).filter(
-      (k) => k !== '6M',
-    ),
+    selectableRanges: ranges,
+    opening: opening ? { date: opening.date, value: { minor: opening.value, currency } } : null,
+    closing: closing ? { date: closing.date, value: { minor: closing.value, currency } } : null,
+    gain: gain === null ? null : { minor: gain, currency },
+    windowDays,
+    series: valuations.map((v) => ({ date: v.date, value: v.value.toString() })),
   };
 }
 
