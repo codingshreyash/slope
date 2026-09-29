@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPaymentToSelf } from '../self';
+import { isPaymentApp, isPaymentToSelf } from '../self';
 
 const me = ['Alex Morgan'];
 
@@ -48,5 +48,13 @@ describe('cashing out a payment-app balance', () => {
 
   it('does not mistake paying someone for a cash-out', () => {
     expect(isPaymentToSelf('VENMO PAYMENT 1043227', 'Venmo', [])).toBe(false);
+  });
+});
+
+describe('what counts as a payment app', () => {
+  it('is not a merchant PayPal only processed', () => {
+    expect(isPaymentApp('PAYPAL *STEAMGAMES 4029357733', null)).toBe(false);
+    expect(isPaymentApp('PAYPAL INST XFER JAMIE CHEN', null)).toBe(true);
+    expect(isPaymentApp('Zelle payment to Jamie Chen', null)).toBe(true);
   });
 });

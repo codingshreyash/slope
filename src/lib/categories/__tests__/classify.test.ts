@@ -292,6 +292,14 @@ describe('cash', () => {
     );
   });
 
+  it('is not a deposit returned, or a transfer between accounts', () => {
+    for (const line of ['ATM CHECK DEPOSIT RETURN', 'ATM TRANSFER TO CHK 4411', 'ATM WITHDRAWAL REVERSAL FEE']) {
+      expect(classify({ ...atm, originalDescription: line }, []).categorySlug).toBe('uncategorized');
+    }
+    expect(classify({ ...atm, originalDescription: 'CASH WITHDRAWAL BRANCH 0042' }, []).categorySlug).toBe('cash');
+    expect(classify({ ...atm, originalDescription: 'ATM W/D 0921 BLEECKER' }, []).categorySlug).toBe('cash');
+  });
+
   it('is not a deposit made at an ATM', () => {
     expect(classify({ ...atm, originalDescription: 'ATM DEPOSIT 0921', amount: 50000n }, []).categorySlug).toBe(
       'uncategorized',

@@ -16,7 +16,7 @@
  */
 
 import 'server-only';
-import { and, count, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm';
 import { db } from '@/db';
 import { categories, categorizationRules, transactionSplits, transactions, users } from '@/db/schema';
 import { classify, type Rule } from './classify';
@@ -92,6 +92,11 @@ export async function applyClassification(): Promise<ClassificationSummary> {
 
   // First pass: every row on its own evidence.
   const results = rows.map((row) => {
+    // A split pins its category; nothing re-derives it.
+    if (row.categorySource === 'split' && row.categoryId) {
+      const pinned = idToSlug.get(row.categoryId);
+      if (pinned) return { categorySlug: pinned, source: 'split' as const };
+    }
     const manualSlug =
       row.categorySource === 'manual' && row.categoryId
         ? (idToSlug.get(row.categoryId) ?? null)
@@ -121,12 +126,13 @@ export async function applyClassification(): Promise<ClassificationSummary> {
       description: row.originalDescription,
       categorySlug: results[i].categorySlug,
       kind: kindOf(results[i].categorySlug),
+      amount: row.amount,
       source: results[i].source,
     })),
   );
   for (const [i, row] of rows.entries()) {
-    if (results[i].categorySlug !== UNCATEGORIZED || results[i].source === 'manual') continue;
-    const recalled = recallCategory(row.merchantName, row.originalDescription, learned);
+    if (results[i].categorySlug !== UNCATEGORIZED || results[i].source !== 'provider') continue;
+    const recalled = recallCategory(row.merchantName, row.originalDescription, row.amount, learned);
     if (recalled) results[i] = { categorySlug: recalled, source: 'history' };
   }
 
@@ -136,10 +142,19 @@ export async function applyClassification(): Promise<ClassificationSummary> {
     if (!categoryId) continue;
 
     if (row.categoryId !== categoryId || row.categorySource !== result.source) {
+      /*
+       * The rows were read at the start of this run. If the owner categorized
+       * or split one since (another tab, a tap during a sync), their choice
+       * stands: a derived result never overwrites a pinned row.
+       */
+      const pinnedSince =
+        result.source === 'manual' || result.source === 'split'
+          ? undefined
+          : or(isNull(transactions.categorySource), notInArray(transactions.categorySource, ['manual', 'split']));
       await db
         .update(transactions)
         .set({ categoryId, categorySource: result.source })
-        .where(eq(transactions.id, row.id));
+        .where(pinnedSince ? and(eq(transactions.id, row.id), pinnedSince) : eq(transactions.id, row.id));
     }
 
     summary.categorized += 1;
@@ -194,7 +209,7 @@ async function applyTransferMatching(slugToId: Map<string, string>): Promise<num
      * always runs first and leaves no NULLs, but relying on that ordering to
      * avoid hiding real transfers is not a guarantee worth depending on.
      */
-    .where(or(isNull(transactions.categorySource), ne(transactions.categorySource, 'manual')));
+    .where(or(isNull(transactions.categorySource), notInArray(transactions.categorySource, ['manual', 'split'])));
 
   const pairs = matchTransfers(candidates);
 
@@ -273,13 +288,17 @@ export async function setReimbursementSplit(
     await db.insert(transactionSplits).values({ transactionId, categoryId, amount: part.amount });
   }
 
-  // Pin the owner's category so a resync or a rule cannot move it out from
-  // under the split.
+  /*
+   * Pin the category so a resync or a rule cannot move it out from under the
+   * split. As 'split', not 'manual', unless the owner had already chosen it:
+   * splitting a charge says who paid, not what it was, and a pinned guess
+   * must not be learned from as though the owner had decided it.
+   */
   const ownCategoryId = slugToId.get(parts[0].categorySlug);
   if (ownCategoryId) {
     await db
       .update(transactions)
-      .set({ categoryId: ownCategoryId, categorySource: 'manual' })
+      .set({ categoryId: ownCategoryId, categorySource: txn.categorySource === 'manual' ? 'manual' : 'split' })
       .where(eq(transactions.id, transactionId));
   }
 }

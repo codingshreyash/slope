@@ -46,7 +46,14 @@ export function isPaymentToSelf(
   });
 }
 
-/** A Zelle, Venmo, Cash App or similar person-to-person payment. */
+/**
+ * A Zelle, Venmo, Cash App or similar person-to-person payment.
+ *
+ * "PAYPAL *STEAMGAMES" is not one: PayPal is only the processor there, and the
+ * merchant follows the asterisk.
+ */
 export function isPaymentApp(description: string, merchantName: string | null): boolean {
-  return PAYMENT_APP.test(`${merchantName ?? ''} ${description}`);
+  const text = `${merchantName ?? ''} ${description}`;
+  if (/\bpaypal\s*\*\s*\w/i.test(text) && !/\b(zelle|venmo|cash ?app|apple cash)\b/i.test(text)) return false;
+  return PAYMENT_APP.test(text);
 }

@@ -85,6 +85,13 @@ export interface KnownTransaction {
   kind: string;
   /** 'manual' | 'rule' | 'provider' — anything else is not learned from. */
   source: string | null;
+  /** Slope sign. Income is learned from money in, spending from money out. */
+  amount?: bigint;
+}
+
+export interface Learned {
+  slug: string;
+  kind: 'spending' | 'income';
 }
 
 const WEIGHT: Record<string, number> = { manual: 3, rule: 2, provider: 1 };
@@ -93,45 +100,68 @@ const MAJORITY = 0.8;
 /** Below this there is not enough to go on: two agreeing bank placements, or one of the owner's. */
 const MIN_WEIGHT = 2;
 
-/** Merchant key → the category that merchant is confidently filed under. */
-export function learnMerchantCategories(known: readonly KnownTransaction[]): Map<string, string> {
-  const tallies = new Map<string, Map<string, number>>();
+/**
+ * Merchant key → the category that merchant is confidently filed under.
+ *
+ * The owner's own choices, where there are any, decide alone. One correction
+ * has to move the merchant: weighed against the bank's earlier placements it
+ * would be outvoted, and the rows filed from history would go back to
+ * unknown rather than following the owner.
+ */
+export function learnMerchantCategories(known: readonly KnownTransaction[]): Map<string, Learned> {
+  const tallies = new Map<string, { manual: Map<string, number>; all: Map<string, number>; kinds: Map<string, Learned['kind']> }>();
   for (const txn of known) {
     const weight = txn.source ? WEIGHT[txn.source] : undefined;
     if (!weight) continue;
     if (txn.kind !== 'spending' && txn.kind !== 'income') continue;
+    // A spending category on money in (a refund) or income on money out
+    // (a clawback) says nothing about what the merchant usually is.
+    if (txn.amount !== undefined && (txn.kind === 'spending' ? txn.amount > 0n : txn.amount < 0n)) continue;
     if (isPaymentApp(txn.description, txn.merchantName)) continue;
 
     for (const key of merchantKeys(txn.merchantName, txn.description)) {
-      const tally = tallies.get(key) ?? new Map<string, number>();
-      tally.set(txn.categorySlug, (tally.get(txn.categorySlug) ?? 0) + weight);
+      const tally = tallies.get(key) ?? { manual: new Map(), all: new Map(), kinds: new Map() };
+      tally.all.set(txn.categorySlug, (tally.all.get(txn.categorySlug) ?? 0) + weight);
+      if (txn.source === 'manual') tally.manual.set(txn.categorySlug, (tally.manual.get(txn.categorySlug) ?? 0) + 1);
+      tally.kinds.set(txn.categorySlug, txn.kind);
       tallies.set(key, tally);
     }
   }
 
-  const learned = new Map<string, string>();
+  const learned = new Map<string, Learned>();
   for (const [key, tally] of tallies) {
-    let total = 0;
-    let best: [string, number] = ['', 0];
-    for (const [slug, weight] of tally) {
-      total += weight;
-      if (weight > best[1] || (weight === best[1] && slug < best[0])) best = [slug, weight];
-    }
-    if (total >= MIN_WEIGHT && best[1] / total >= MAJORITY) learned.set(key, best[0]);
+    const decided = tally.manual.size > 0 ? winner(tally.manual, 1) : winner(tally.all, MIN_WEIGHT);
+    if (decided) learned.set(key, { slug: decided, kind: tally.kinds.get(decided) ?? 'spending' });
   }
   return learned;
 }
 
-/** The category this merchant is known by, if the history is clear about it. */
+function winner(tally: ReadonlyMap<string, number>, minWeight: number): string | null {
+  let total = 0;
+  let best: [string, number] = ['', 0];
+  for (const [slug, weight] of tally) {
+    total += weight;
+    if (weight > best[1] || (weight === best[1] && slug < best[0])) best = [slug, weight];
+  }
+  return total >= minWeight && best[1] / total >= MAJORITY ? best[0] : null;
+}
+
+/**
+ * The category this merchant is known by, if the history is clear about it
+ * and the money moved the way that category moves: spending out, income in.
+ */
 export function recallCategory(
   merchantName: string | null,
   description: string,
-  learned: ReadonlyMap<string, string>,
+  amount: bigint,
+  learned: ReadonlyMap<string, Learned>,
 ): string | null {
   if (isPaymentApp(description, merchantName)) return null;
   for (const key of merchantKeys(merchantName, description)) {
-    const slug = learned.get(key);
-    if (slug) return slug;
+    const hit = learned.get(key);
+    if (!hit) continue;
+    const fits = hit.kind === 'spending' ? amount < 0n : amount > 0n;
+    return fits ? hit.slug : null;
   }
   return null;
 }

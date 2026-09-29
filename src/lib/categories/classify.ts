@@ -17,10 +17,10 @@ import { TRANSFER, UNCATEGORIZED, mapProviderCategory } from './taxonomy';
 import { isPaymentApp, isPaymentToSelf } from '@/lib/transfers/self';
 
 /**
- * 'history' is set by applyClassification, not here: it needs the whole
- * ledger (see history.ts).
+ * 'history' and 'split' are set by applyClassification, not here: history
+ * needs the whole ledger (see history.ts), and a split pins its category.
  */
-export type CategorySource = 'manual' | 'rule' | 'transfer' | 'provider' | 'history';
+export type CategorySource = 'manual' | 'rule' | 'transfer' | 'provider' | 'history' | 'split';
 
 export interface ClassifiableTransaction {
   merchantName: string | null;
@@ -150,8 +150,7 @@ export function classify(
     mapped === UNCATEGORIZED &&
     txn.amount !== undefined &&
     txn.amount < 0n &&
-    /\b(atm|cash withdrawal)\b/i.test(txn.originalDescription) &&
-    !/\bfee\b/i.test(txn.originalDescription)
+    isCashWithdrawal(txn.originalDescription)
   ) {
     return { categorySlug: 'cash', source: 'provider' };
   }
@@ -159,4 +158,13 @@ export function classify(
   return mapped === UNCATEGORIZED
     ? { categorySlug: UNCATEGORIZED, source: 'provider' }
     : { categorySlug: mapped, source: 'provider' };
+}
+
+/**
+ * Cash taken out, and nothing else an ATM line can mean: a fee, a deposit or
+ * its return, or a transfer between accounts all mention the machine too.
+ */
+function isCashWithdrawal(description: string): boolean {
+  if (/\b(fee|deposit|return|returned|transfer|xfer|reversal|adjustment)\b/i.test(description)) return false;
+  return /\b(atm|cash)\b.*\bw(ith)?d(ra)?w(al)?\b|\bw(ith)?d(ra)?w(al)?\b.*\b(atm|cash)\b|\batm\s+w\/d\b/i.test(description);
 }

@@ -258,10 +258,17 @@ export const transactions = pgTable('transactions', {
   /** Slope's category. Null only before the first classification pass. */
   categoryId: uuid('category_id'),
   /**
-   * Where the category came from: 'manual' | 'rule' | 'provider' | 'transfer'.
-   * Sync must never overwrite a 'manual' category — a resync silently undoing
-   * the user's own corrections would make the app untrustworthy in exactly the
-   * way it is trying to avoid.
+   * Where the category came from:
+   *   'manual'   — the owner chose it. Never overwritten.
+   *   'split'    — pinned by a reimbursement split. Never overwritten, but not
+   *                learned from: splitting says who paid, not what it was.
+   *   'rule'     — an owner-defined rule matched.
+   *   'transfer' — a matched pair, or a payment naming the owner.
+   *   'provider' — the bank's category, or a fallback derived from the row.
+   *   'history'  — filed like the same merchant elsewhere (categories/history).
+   * Sync must never overwrite a 'manual' or 'split' category — a resync
+   * silently undoing the owner's corrections would make the app untrustworthy
+   * in exactly the way it is trying to avoid.
    */
   categorySource: text('category_source'),
   /**
