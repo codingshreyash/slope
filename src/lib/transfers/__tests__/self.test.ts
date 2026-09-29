@@ -38,3 +38,15 @@ describe('a person-to-person payment to yourself', () => {
     expect(isPaymentToSelf('VENMO PAYMENT TO A MORGAN', null, ['Alex Morgan', 'A Morgan'])).toBe(true);
   });
 });
+
+describe('cashing out a payment-app balance', () => {
+  it('is always your own money, named or not', () => {
+    expect(isPaymentToSelf('VENMO CASHOUT 1043227', 'Venmo', [])).toBe(true);
+    expect(isPaymentToSelf('Cash App*Cash Out', null, [])).toBe(true);
+    expect(isPaymentToSelf('PAYPAL CASH OUT', null, [])).toBe(true);
+  });
+
+  it('does not mistake paying someone for a cash-out', () => {
+    expect(isPaymentToSelf('VENMO PAYMENT 1043227', 'Venmo', [])).toBe(false);
+  });
+});
