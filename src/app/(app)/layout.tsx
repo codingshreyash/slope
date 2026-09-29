@@ -8,6 +8,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-dvh">
+      {/*
+        Installed on an iPhone, the status bar is translucent and content
+        scrolls up beneath the clock. This scrim is exactly the inset's height,
+        so it exists only there, and keeps figures from running into the time.
+      */}
+      <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-bg/80 backdrop-blur-xl" />
       <SideNav />
       {/*
         Phone: bottom padding clears the fixed tab bar plus the home indicator.
