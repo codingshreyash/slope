@@ -47,3 +47,8 @@ next-env.d.ts
 coverage/
 *.local
 backups/
+
+# Agent notes are kept local, not committed. Next 16 also generates these on
+# `next dev` unless agentRules is off (see next.config.ts).
+/CLAUDE.md
+/AGENTS.md
