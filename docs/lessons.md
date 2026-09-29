@@ -21,3 +21,8 @@ Bugs and traps that could recur. Short, and only what would be easy to repeat.
 - **Next 16 writes `AGENTS.md` and `CLAUDE.md` on `next dev`** unless
   `agentRules: false` is set. Never stage with `git add -A`.
 - **In Playwright, `a[href=...]` also matches the bottom nav.** Scope selectors to `main`.
+- **A payment-app transfer is only a transfer if the other party is you.** Pairing
+  catches own-account moves between connected accounts; the owner's name catches the
+  rest. Require every word of the name, never just a first name.
+- **Run `pnpm test`, not `vitest` directly, after a migration.** `pretest` migrates the
+  test database; skipping it fails every DB test with a missing column.

@@ -30,13 +30,17 @@ short to annualise. "Typical spending" needs six complete months before it appea
 the rows beneath it by eye. Cash balances are reconstructed backwards from transactions;
 investment balances aren't, because a market move leaves no transaction behind.
 
-**Portfolio** — holdings, allocation, money-weighted (XIRR) and time-weighted returns,
-compared against the S&P 500 over the same window. Contributions are never counted as
-performance.
+**Portfolio** — value, and what the market did to it with deposits taken out, shown as a
+ledger that sums exactly: started at, you added, market, now. Compared against the S&P 500
+over the same days; an annual (money-weighted) rate appears only once there is a year of
+history. The same view exists per account. Contributions are never counted as performance.
 
-**Cash flow** — income against spending by month, category breakdown, projection for the
-current month. Transfers between my own accounts net to zero. Dinners I paid for and got
-partly reimbursed can be split so only my share counts as spending.
+**Cash flow** — spending so far against a typical month, income against spending by month,
+category breakdown with each category's own typical month. Transfers between my own
+accounts net to zero, including a Zelle or Venmo to my own account at a bank Slope doesn't
+see (recognised by my name, set in Settings) and a payment-app cash-out. A payment to
+anyone else is not a transfer. Dinners over $100 prompt a split, so when friends pay me
+back only my share counts as spending.
 
 **Subscriptions** — recurring charges detected from cadence regularity rather than a
 merchant list, so it finds the obscure ones and doesn't call my coffee habit a
@@ -91,6 +95,11 @@ pnpm dev
 | `SLOPE_ORIGIN` / `SLOPE_RP_ID` | Must match where it's served; passkeys are bound to the domain |
 | `PLAID_CLIENT_ID` / `PLAID_SECRET` | From the Plaid dashboard |
 | `CRON_SECRET` | Authenticates the daily sync |
+
+Without Plaid keys, `pnpm dev:seed` loads a realistic demo household (eleven months of
+cash activity, investments connected six months ago) through the real classification
+pass, and `pnpm dev:session` prints a session cookie for a browser without a passkey.
+`pnpm dev:clear` removes it.
 
 Helpers: `pnpm plaid:setup` walks through credentials, `pnpm push:keys` generates a VAPID
 pair, `pnpm import:csv <file> --account <mask>` previews a statement import and needs
