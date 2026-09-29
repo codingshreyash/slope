@@ -183,6 +183,39 @@ export function detectRecurrence(charges: readonly Charge[]): DetectionResult {
   };
 }
 
+/**
+ * Subscriptions hidden inside a merchant that also sells one-off things.
+ *
+ * Apple, Amazon and Google bill subscriptions under the same name as their
+ * stores, so the merchant's charges taken together are never regular and the
+ * subscription is never seen. Charges at one exact price are tried as their
+ * own series, and each must pass every test a whole merchant would. Exact
+ * price plus a strict cadence is a strong signal; a same-price habit still
+ * fails on cadence, so the bias toward missing rather than inventing holds.
+ *
+ * Only for a merchant that was rejected as a whole. A price change breaks the
+ * exact-price series, which is the accepted cost of the same bias.
+ */
+export function detectWithinMerchant(
+  charges: readonly Charge[],
+): { recurrence: Recurrence; charges: Charge[] }[] {
+  const byAmount = new Map<bigint, Charge[]>();
+  for (const charge of charges) {
+    if (charge.amount >= 0n) continue;
+    const bucket = byAmount.get(charge.amount);
+    if (bucket) bucket.push(charge);
+    else byAmount.set(charge.amount, [charge]);
+  }
+
+  const found: { recurrence: Recurrence; charges: Charge[] }[] = [];
+  for (const series of byAmount.values()) {
+    if (series.length < MIN_CHARGES) continue;
+    const result = detectRecurrence(series);
+    if (result.status === 'subscription') found.push({ recurrence: result.recurrence, charges: series });
+  }
+  return found;
+}
+
 /** Estimated cost per month, for the overview total. */
 export function monthlyCost(recurrence: Recurrence): bigint {
   const perYear: Record<Cadence, number> = {

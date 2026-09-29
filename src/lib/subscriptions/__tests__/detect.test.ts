@@ -4,6 +4,7 @@ import {
   annualCost,
   detectPriceChange,
   detectRecurrence,
+  detectWithinMerchant,
   isEligibleCategory,
   monthlyCost,
   nextExpectedDate,
@@ -246,5 +247,48 @@ describe('price changes', () => {
 
   it('needs enough history to tell', () => {
     expect(detectPriceChange([{ date: '2026-01-05', amount: -1099n }])).toBeNull();
+  });
+});
+
+describe('subscriptions inside a merchant that also sells one-off things', () => {
+  // Apple, Amazon and Google bill subscriptions under the same name as their
+  // stores, so the merchant's charges as a whole are never regular.
+  const icloud = series('2026-01-22', 30, -299n, 8);
+  const purchases: Charge[] = [
+    { date: '2026-02-03', amount: -8999n },
+    { date: '2026-03-17', amount: -1499n },
+    { date: '2026-05-09', amount: -12900n },
+    { date: '2026-06-30', amount: -499n },
+  ];
+
+  it('finds the subscription the store purchases were hiding', () => {
+    const all = [...icloud, ...purchases];
+    expect(detectRecurrence(all).status).toBe('rejected');
+    const found = detectWithinMerchant(all);
+    expect(found).toHaveLength(1);
+    expect(found[0].recurrence.expectedAmount).toBe(299n);
+    expect(found[0].recurrence.cadence).toBe('monthly');
+    expect(found[0].charges).toHaveLength(8);
+  });
+
+  it('finds two subscriptions from the same merchant at different prices', () => {
+    const music = series('2026-01-03', 30, -1099n, 6);
+    const found = detectWithinMerchant([...icloud, ...music, ...purchases]);
+    expect(found.map((f) => f.recurrence.expectedAmount).sort()).toEqual([1099n, 299n]);
+  });
+
+  it('does not call a same-price habit a subscription', () => {
+    // The same $4.50 coffee three times a week is a habit, not a commitment.
+    const coffee = Array.from({ length: 20 }, (_, i) => ({
+      date: new Date(Date.parse('2026-03-02T00:00:00Z') + Math.floor(i * 2.4) * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+      amount: -450n,
+    }));
+    expect(detectWithinMerchant(coffee)).toEqual([]);
+  });
+
+  it('needs the usual minimum of charges at one price', () => {
+    expect(detectWithinMerchant([...series('2026-01-22', 30, -299n, 2), ...purchases])).toEqual([]);
   });
 });

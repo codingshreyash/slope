@@ -1,3 +1,4 @@
+import { BackLink } from '@/components/BackLink';
 import Link from 'next/link';
 import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
@@ -80,6 +81,7 @@ export default async function TransactionsPage({
 
   return (
     <>
+      <BackLink href="/more">More</BackLink>
       <h1 className="text-metric font-semibold tracking-tight text-text">Transactions</h1>
 
       <form action="/transactions" className="mt-4" role="search">
