@@ -20,7 +20,8 @@ import { and, count, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm'
 import { db } from '@/db';
 import { categories, categorizationRules, transactionSplits, transactions, users } from '@/db/schema';
 import { classify, type Rule } from './classify';
-import { UNCATEGORIZED } from './taxonomy';
+import { UNCATEGORIZED, kindOf } from './taxonomy';
+import { learnMerchantCategories, recallCategory } from './history';
 import { reimbursementSplit } from './splits';
 import { seedCategories } from './seed';
 import { TRANSFER } from './taxonomy';
@@ -89,13 +90,13 @@ export async function applyClassification(): Promise<ClassificationSummary> {
     transferPairs: 0,
   };
 
-  for (const row of rows) {
+  // First pass: every row on its own evidence.
+  const results = rows.map((row) => {
     const manualSlug =
       row.categorySource === 'manual' && row.categoryId
         ? (idToSlug.get(row.categoryId) ?? null)
         : null;
-
-    const result = classify(
+    return classify(
       {
         merchantName: row.merchantName,
         originalDescription: row.originalDescription,
@@ -107,7 +108,30 @@ export async function applyClassification(): Promise<ClassificationSummary> {
       manualSlug,
       ownerNames,
     );
+  });
 
+  /*
+   * Second pass: what is still unknown is filed the way the same merchant
+   * has confidently been filed elsewhere in the ledger (see history.ts).
+   * Learned from the first pass only, so this pass never feeds itself.
+   */
+  const learned = learnMerchantCategories(
+    rows.map((row, i) => ({
+      merchantName: row.merchantName,
+      description: row.originalDescription,
+      categorySlug: results[i].categorySlug,
+      kind: kindOf(results[i].categorySlug),
+      source: results[i].source,
+    })),
+  );
+  for (const [i, row] of rows.entries()) {
+    if (results[i].categorySlug !== UNCATEGORIZED || results[i].source === 'manual') continue;
+    const recalled = recallCategory(row.merchantName, row.originalDescription, learned);
+    if (recalled) results[i] = { categorySlug: recalled, source: 'history' };
+  }
+
+  for (const [i, row] of rows.entries()) {
+    const result = results[i];
     const categoryId = slugToId.get(result.categorySlug);
     if (!categoryId) continue;
 

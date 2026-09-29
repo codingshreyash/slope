@@ -60,6 +60,7 @@ const INELIGIBLE_CATEGORIES = new Set([
   'bills_utilities',
   'loan_payments',
   'fees',
+  'cash',
   // Food and travel repeat constantly without being commitments. A meal-kit
   // service would be missed here; that is the preferred direction of error.
   'dining',
