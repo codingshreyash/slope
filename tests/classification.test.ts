@@ -530,5 +530,13 @@ describe('a split keeps its category without teaching it', () => {
 
     await applyClassification();
     expect(await slugOf(imported)).toBe('dining');
+
+    // Removing the split removes the pin; the category is derived again.
+    await clearSplits(imported);
+    const [after] = await db.select({ source: transactions.categorySource }).from(transactions).where(eq(transactions.id, imported));
+    expect(after.source).toBeNull();
+    await applyClassification();
+    const [rederived] = await db.select({ source: transactions.categorySource }).from(transactions).where(eq(transactions.id, imported));
+    expect(rederived.source).toBe('history');
   });
 });

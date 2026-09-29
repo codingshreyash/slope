@@ -34,6 +34,10 @@ describe('a person-to-person payment to yourself', () => {
     expect(isPaymentToSelf('Zelle payment to Alex Morgan', null, ['  '])).toBe(false);
   });
 
+  it('never matches on a first name alone', () => {
+    expect(isPaymentToSelf('Zelle payment to Alex Rivera JPM99d', null, ['Alex'])).toBe(false);
+  });
+
   it('accepts any of several names', () => {
     expect(isPaymentToSelf('VENMO PAYMENT TO A MORGAN', null, ['Alex Morgan', 'A Morgan'])).toBe(true);
   });

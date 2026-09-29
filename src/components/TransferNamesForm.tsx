@@ -25,7 +25,7 @@ export function TransferNamesForm({ names }: { names: string[] }) {
       </label>
       <p className="mt-0.5 text-[13px] leading-relaxed text-text-muted">
         A Zelle or Venmo naming you went to your own account, so it counts as a transfer, not
-        spending. Separate spellings with commas.
+        spending. Use your full name; separate spellings with commas.
       </p>
       <div className="mt-3 flex items-center gap-2">
         <input

@@ -16,7 +16,8 @@ export async function saveTransferNames(formData: FormData): Promise<void> {
   const names = String(formData.get('names') ?? '')
     .split(/[,\n]/)
     .map((n) => n.trim().replace(/\s+/g, ' ').slice(0, 60))
-    .filter((n) => n.length > 1)
+    // A full name: one word alone would match friends who share it.
+    .filter((n) => n.split(' ').length >= 2)
     .slice(0, 6);
 
   // Single-user: the one owner row.
