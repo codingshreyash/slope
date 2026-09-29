@@ -110,6 +110,19 @@ describe('portfolio return', () => {
     expect(view?.range).toBe('ALL');
   });
 
+  it('scopes to one account with the same arithmetic', async () => {
+    const id = await brokerage();
+    await snapshot(id, addDays(today, -30), 1_000_000n);
+    await flow(id, addDays(today, -15), 50_000n, 'f1');
+    await snapshot(id, today, 1_120_000n);
+
+    const whole = await getPortfolio('ALL');
+    const one = await getPortfolio('ALL', { accountId: id });
+    expect(one?.gain?.minor).toBe(70_000n);
+    expect(one?.gain?.minor).toBe(whole?.gain?.minor);
+    expect(await getPortfolio('ALL', { accountId: '00000000-0000-0000-0000-000000000000' })).toBeNull();
+  });
+
   it('reports no gain from a single valuation', async () => {
     const id = await brokerage();
     await snapshot(id, today, 1_120_000n);
