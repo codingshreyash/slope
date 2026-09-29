@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import { categorizeTransaction } from '@/app/(app)/transactions/actions';
+import { useState, useTransition } from 'react';
+import Link from 'next/link';
+import { addRule, setCategory } from '@/app/(app)/transactions/actions';
 
 interface CategoryOption {
   slug: string;
@@ -10,102 +11,147 @@ interface CategoryOption {
 }
 
 /**
- * Choose a category, and optionally turn that choice into a rule (spec §10).
+ * Choose a category (spec §10). A tap is a save.
  *
- * The rule offer is a checkbox rather than a follow-up prompt: at the moment
- * someone corrects a café charge, they already know whether every charge like
- * it should follow. Asking later, after the third correction, is politer to
- * the app and ruder to the person.
+ * After a change, two follow-ups appear, both optional: make it a rule for
+ * everything like this transaction, and — when working through a queue of
+ * uncategorized ones — go straight to the next. Clearing three unknown charges
+ * is then about six taps, not a trip back to the list for each.
  */
 export function CategoryPicker({
   transactionId,
   currentSlug,
   categories,
   suggestedRule,
+  nextUncategorizedId,
 }: {
   transactionId: string;
   currentSlug: string;
   categories: CategoryOption[];
   suggestedRule: string;
+  nextUncategorizedId: string | null;
 }) {
   const [selected, setSelected] = useState(currentSlug);
-  const [createRule, setCreateRule] = useState(false);
-  const [ruleValue, setRuleValue] = useState(suggestedRule);
+  const [saved, setSaved] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [editingMatch, setEditingMatch] = useState(false);
+  const [match, setMatch] = useState(suggestedRule);
+  const [ruleResult, setRuleResult] = useState<number | null>(null);
+  const [pending, startTransition] = useTransition();
 
-  const changed = selected !== currentSlug;
-  // A rule for "transfer" or "uncategorized" would be a rule to know nothing.
-  const ruleUseful = !['transfer', 'uncategorized'].includes(selected);
+  const choose = (slug: string) => {
+    if (slug === selected || pending) return;
+    const previous = selected;
+    setSelected(slug); // Optimistic: the chip moves under the finger.
+    setFailed(false);
+    setRuleResult(null);
+    startTransition(async () => {
+      try {
+        await setCategory(transactionId, slug);
+        setSaved(true);
+      } catch {
+        setSelected(previous);
+        setFailed(true);
+      }
+    });
+  };
+
+  const makeRule = () => {
+    startTransition(async () => {
+      try {
+        const { matched } = await addRule(selected, match);
+        setRuleResult(matched);
+      } catch {
+        setFailed(true);
+      }
+    });
+  };
+
+  const ruleUseful = saved && !['transfer', 'uncategorized'].includes(selected);
+  const selectedName = categories.find((c) => c.slug === selected)?.name ?? '';
 
   return (
-    <form action={categorizeTransaction} className="mt-4">
-      <input type="hidden" name="transactionId" value={transactionId} />
-
-      <fieldset className="rounded-xl border border-border bg-card px-5 py-4">
-        <legend className="px-1 text-label uppercase tracking-wider text-text-muted">
-          Category
-        </legend>
-
-        <div className="mt-2 flex flex-wrap gap-2">
-          {categories.map((category) => (
-            <label
+    <section className="mt-8">
+      <h2 className="mb-2 px-1 text-[13px] font-medium text-text-secondary">Category</h2>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Category">
+        {categories.map((category) => {
+          const active = selected === category.slug;
+          return (
+            <button
               key={category.slug}
-              className={`cursor-pointer rounded-lg border px-3 py-1.5 text-label font-medium transition-colors ${
-                selected === category.slug
-                  ? 'border-brand bg-brand text-on-brand'
-                  : 'border-border bg-card-active text-text-secondary'
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => choose(category.slug)}
+              className={`h-9 rounded-full px-3.5 text-[14px] transition-colors ${
+                active ? 'bg-brand font-medium text-on-brand' : 'bg-card text-text-secondary active:bg-card-active'
               }`}
             >
-              <input
-                type="radio"
-                name="categorySlug"
-                value={category.slug}
-                checked={selected === category.slug}
-                onChange={() => setSelected(category.slug)}
-                className="sr-only"
-              />
               {category.name}
-            </label>
-          ))}
+            </button>
+          );
+        })}
+      </div>
+
+      <p role="status" className="mt-2 min-h-5 px-1 text-[13px] text-text-muted">
+        {failed ? (
+          <span className="text-negative">Could not save. Try again.</span>
+        ) : pending ? (
+          'Saving…'
+        ) : saved ? (
+          'Saved'
+        ) : null}
+      </p>
+
+      {ruleUseful && ruleResult === null && (
+        <div className="mt-2 rounded-xl bg-card px-4 py-3">
+          <p className="text-body text-text">
+            Always file{' '}
+            {editingMatch ? (
+              <input
+                value={match}
+                onChange={(e) => setMatch(e.target.value)}
+                aria-label="Text to match"
+                autoFocus
+                className="mx-0.5 w-40 rounded-md bg-card-active px-2 py-0.5 text-body text-text outline-none focus:ring-2 focus:ring-brand/60"
+              />
+            ) : (
+              <button type="button" onClick={() => setEditingMatch(true)} className="underline decoration-text-muted underline-offset-4">
+                “{match}”
+              </button>
+            )}{' '}
+            as {selectedName}?
+          </p>
+          <p className="mt-0.5 text-[13px] text-text-muted">Includes past transactions. Tap the text to change what matches.</p>
+          <button
+            type="button"
+            onClick={makeRule}
+            disabled={pending || !match.trim()}
+            className="mt-3 inline-flex h-9 items-center rounded-full bg-card-active px-4 text-[13px] font-medium text-text disabled:opacity-50"
+          >
+            Make it a rule
+          </button>
         </div>
+      )}
 
-        {changed && ruleUseful && (
-          <div className="mt-4 border-t border-border pt-4">
-            <label className="flex items-start gap-2.5 text-body text-text">
-              <input
-                type="checkbox"
-                name="createRule"
-                checked={createRule}
-                onChange={(e) => setCreateRule(e.target.checked)}
-                className="mt-1 accent-brand"
-              />
-              <span>
-                Always categorize matching transactions this way
-                <span className="mt-0.5 block text-label text-text-muted">
-                  Applies to past transactions too.
-                </span>
-              </span>
-            </label>
+      {ruleResult !== null && (
+        <p className="mt-2 px-1 text-[13px] text-text-secondary">
+          {/* This transaction was set by hand, which a rule never overrides, so
+              the count is of the others the rule picked up. */}
+          {ruleResult > 0
+            ? `Rule added. It also filed ${ruleResult} other transaction${ruleResult === 1 ? '' : 's'} as ${selectedName}.`
+            : `Rule added. Future matches will be filed as ${selectedName}.`}
+        </p>
+      )}
 
-            {createRule && (
-              <input
-                name="ruleValue"
-                value={ruleValue}
-                onChange={(e) => setRuleValue(e.target.value)}
-                placeholder="Text to match"
-                className="mt-3 w-full rounded-lg border border-border bg-surface px-3 py-2 text-body text-text outline-none placeholder:text-text-muted focus:border-brand"
-              />
-            )}
-          </div>
-        )}
-      </fieldset>
-
-      <button
-        type="submit"
-        disabled={!changed}
-        className="mt-3 w-full rounded-lg bg-brand px-4 py-3 text-body font-medium text-on-brand transition-opacity active:opacity-80 disabled:opacity-40"
-      >
-        {changed ? 'Save category' : 'Category unchanged'}
-      </button>
-    </form>
+      {saved && nextUncategorizedId && (
+        <Link
+          href={`/transactions/${nextUncategorizedId}`}
+          className="mt-4 flex h-11 items-center justify-center rounded-xl bg-brand text-body font-medium text-on-brand active:opacity-80"
+        >
+          Next uncategorized
+        </Link>
+      )}
+    </section>
   );
 }

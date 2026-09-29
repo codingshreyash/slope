@@ -47,7 +47,7 @@ export default async function PortfolioAccountPage({
       <ScreenHeading>{account.name}</ScreenHeading>
 
       <section className="rounded-xl border border-border bg-card px-5 py-6">
-        <h2 className="text-label uppercase tracking-wider text-text-muted">
+        <h2 className="text-[13px] font-medium text-text-secondary">
           {account.institutionName}
         </h2>
         <p data-money className="mt-2 text-hero font-semibold tracking-tight text-text">

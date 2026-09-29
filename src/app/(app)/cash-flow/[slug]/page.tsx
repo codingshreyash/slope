@@ -68,7 +68,7 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
       <ScreenHeading>{category.name}</ScreenHeading>
 
       <section className="rounded-xl border border-border bg-card px-5 py-5">
-        <h2 className="text-label uppercase tracking-wider text-text-muted">This month</h2>
+        <h2 className="text-[13px] font-medium text-text-secondary">This month</h2>
         <p data-money className="mt-2 text-hero font-semibold tracking-tight text-text">
           {format({ minor: currentTotal, currency })}
         </p>
