@@ -15,6 +15,12 @@
 
 const PAYMENT_APP = /\b(zelle|venmo|cash ?app|square cash|apple cash|paypal)\b/i;
 
+/**
+ * Moving a Venmo, Cash App or PayPal balance to the bank. The balance was the
+ * owner's, so the money is only changing accounts — no name needed.
+ */
+const CASH_OUT = /\bcash ?out\b/i;
+
 function words(value: string): string[] {
   return value
     .toLowerCase()
@@ -31,6 +37,7 @@ export function isPaymentToSelf(
 ): boolean {
   const text = `${merchantName ?? ''} ${description}`;
   if (!PAYMENT_APP.test(text)) return false;
+  if (CASH_OUT.test(text)) return true;
 
   const present = new Set(words(text));
   return ownerNames.some((name) => {
