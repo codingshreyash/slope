@@ -42,7 +42,9 @@ export function isPaymentToSelf(
   const present = new Set(words(text));
   return ownerNames.some((name) => {
     const parts = words(name);
-    return parts.length > 0 && parts.every((part) => present.has(part));
+    // Two words at least: a first name alone is shared with friends, and
+    // matching it would hide real payments to them.
+    return parts.length >= 2 && parts.every((part) => present.has(part));
   });
 }
 

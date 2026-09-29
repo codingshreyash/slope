@@ -305,6 +305,12 @@ export async function setReimbursementSplit(
 
 export async function clearSplits(transactionId: string): Promise<void> {
   await db.delete(transactionSplits).where(eq(transactionSplits.transactionId, transactionId));
+  // The pin existed only for the split. Without it the category is derived
+  // again like any other; an owner's own choice ('manual') stays.
+  await db
+    .update(transactions)
+    .set({ categorySource: null })
+    .where(and(eq(transactions.id, transactionId), eq(transactions.categorySource, 'split')));
 }
 
 /** The parts of a transaction, if it has been split. */

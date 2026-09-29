@@ -162,6 +162,7 @@ export async function removeSplit(formData: FormData): Promise<void> {
   if (!transactionId) return;
 
   await clearSplits(transactionId);
+  await applyClassification();
   revalidatePath('/transactions');
   revalidatePath('/cash-flow');
   revalidatePath('/');
