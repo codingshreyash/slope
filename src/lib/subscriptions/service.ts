@@ -8,6 +8,8 @@ import { normalizeMerchant } from './detect-key';
 import {
   detectPriceChange,
   detectRecurrence,
+  detectWithinMerchant,
+  type Recurrence,
   isEligibleCategory,
   monthlyCost,
   nextExpectedDate,
@@ -74,12 +76,31 @@ export async function detectSubscriptions(): Promise<DetectionSummary> {
   const seen: string[] = [];
   const summary: DetectionSummary = { detected: 0, lapsed: 0, considered: groups.size };
 
+  /*
+   * Each candidate is a merchant's whole history, or — when that is not
+   * regular — an exact-price series inside it (see detectWithinMerchant).
+   * The second kind is keyed by merchant and price, so iCloud and Apple Music
+   * are two subscriptions rather than one.
+   */
+  type Row = (typeof rows)[number];
+  const candidates: { key: string; groupRows: Row[]; recurrence: Recurrence }[] = [];
   for (const [key, groupRows] of groups) {
-    const charges: Charge[] = groupRows.map((r) => ({ date: r.date, amount: r.amount }));
-    const result = detectRecurrence(charges);
-    if (result.status !== 'subscription') continue;
+    const result = detectRecurrence(groupRows);
+    if (result.status === 'subscription') {
+      candidates.push({ key, groupRows, recurrence: result.recurrence });
+      continue;
+    }
+    for (const found of detectWithinMerchant(groupRows)) {
+      candidates.push({
+        key: `${key}#${found.recurrence.expectedAmount}`,
+        groupRows: found.charges as Row[],
+        recurrence: found.recurrence,
+      });
+    }
+  }
 
-    const { recurrence } = result;
+  for (const { key, groupRows, recurrence } of candidates) {
+    const charges: Charge[] = groupRows.map((r) => ({ date: r.date, amount: r.amount }));
     const next = nextExpectedDate(recurrence);
     const change = detectPriceChange(charges);
 
