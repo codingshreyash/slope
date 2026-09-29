@@ -414,7 +414,7 @@ describe('transfer matching sees freshly synced transactions', () => {
 });
 
 describe('Zelle to yourself', () => {
-  it('is a transfer when it names you, and stays unknown when it names someone else', async () => {
+  it('is a transfer when it names you, and spending when it names someone else', async () => {
     const { checking } = await makeAccounts();
     await db.insert(users).values({ handle: 'owner', displayName: 'Alex', transferNames: ['Alex Morgan'] });
     const toSelf = await addTransaction({
@@ -434,7 +434,7 @@ describe('Zelle to yourself', () => {
 
     await applyClassification();
     expect(await slugOf(toSelf)).toBe('transfer');
-    expect(await slugOf(toFriend)).toBe('uncategorized');
+    expect(await slugOf(toFriend)).toBe('other_spending');
 
     // Re-running must not drop it: transfer state is cleared and re-derived.
     await applyClassification();

@@ -9,9 +9,9 @@
  */
 
 import 'server-only';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { categories, institutions, plaidItems, transactions } from '@/db/schema';
+import { categories, institutions, plaidItems, transactions, users } from '@/db/schema';
 import { format } from '@/lib/money';
 import { daysBetween, todayInTimeZone, type FinancialDate } from '@/lib/dates';
 import { env } from '@/lib/env';
@@ -120,6 +120,33 @@ export async function getInsights(opts: {
         title: `${sub.merchant} ${rose ? 'went up' : 'went down'} to ${format({ minor: sub.expectedAmount, currency: sub.currency })}`,
         detail: `Was ${format({ minor: sub.previousAmount, currency: sub.currency })}, changed ${formatDay(sub.priceChangedAt, today)}.`,
         href: '/subscriptions',
+      });
+    }
+  }
+
+  /*
+   * Payment-app transfers cannot be placed until Slope knows the owner's
+   * name: to yourself is a transfer, to anyone else is spending.
+   */
+  const [owner] = await db.select({ names: users.transferNames }).from(users).limit(1);
+  if (owner && owner.names.length === 0) {
+    const [p2p] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(transactions)
+      .innerJoin(categories, eq(categories.id, transactions.categoryId))
+      .where(
+        and(
+          eq(categories.kind, 'uncategorized'),
+          sql`${transactions.originalDescription} ~* '(zelle|venmo|cash ?app|paypal|apple cash)'`,
+        ),
+      );
+    if (p2p && p2p.n > 0) {
+      insights.push({
+        key: 'owner-name',
+        tone: 'info',
+        title: 'Add your name to sort Zelle payments',
+        detail: 'Payments to yourself become transfers; payments to anyone else count as spending.',
+        href: '/settings',
       });
     }
   }
