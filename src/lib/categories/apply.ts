@@ -18,7 +18,7 @@
 import 'server-only';
 import { and, count, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { db } from '@/db';
-import { categories, categorizationRules, transactionSplits, transactions } from '@/db/schema';
+import { categories, categorizationRules, transactionSplits, transactions, users } from '@/db/schema';
 import { classify, type Rule } from './classify';
 import { UNCATEGORIZED } from './taxonomy';
 import { reimbursementSplit } from './splits';
@@ -31,6 +31,12 @@ export { seedCategories };
 async function categoryIdBySlug(): Promise<Map<string, string>> {
   const rows = await db.select({ id: categories.id, slug: categories.slug }).from(categories);
   return new Map(rows.map((r) => [r.slug, r.id]));
+}
+
+/** Every name the owner has said payments to them appear under. */
+async function loadOwnerNames(): Promise<string[]> {
+  const rows = await db.select({ names: users.transferNames }).from(users);
+  return rows.flatMap((r) => r.names).filter((n) => n.trim().length > 0);
 }
 
 async function loadRules(): Promise<Rule[]> {
@@ -67,6 +73,7 @@ export async function applyClassification(): Promise<ClassificationSummary> {
   const slugToId = await categoryIdBySlug();
   const idToSlug = new Map([...slugToId].map(([slug, id]) => [id, slug]));
   const rules = await loadRules();
+  const ownerNames = await loadOwnerNames();
 
   // Clear the previous run's transfer decisions so they can be re-derived.
   await db
@@ -97,6 +104,7 @@ export async function applyClassification(): Promise<ClassificationSummary> {
       },
       rules,
       manualSlug,
+      ownerNames,
     );
 
     const categoryId = slugToId.get(result.categorySlug);

@@ -7,12 +7,14 @@
  * Precedence, highest first (spec §10):
  *   1. manual   — the owner said so. Never overridden, including by a resync.
  *   2. rule     — an owner-defined rule matched.
- *   3. transfer — a matched pair of legs across two of the owner's accounts.
+ *   3. transfer — a payment-app transfer naming the owner (see transfers/self),
+ *                 or a matched pair of legs across two of the owner's accounts.
  *   4. provider — Plaid's category, mapped through the taxonomy.
  *   5. uncategorized.
  */
 
-import { UNCATEGORIZED, mapProviderCategory } from './taxonomy';
+import { TRANSFER, UNCATEGORIZED, mapProviderCategory } from './taxonomy';
+import { isPaymentToSelf } from '@/lib/transfers/self';
 
 export type CategorySource = 'manual' | 'rule' | 'transfer' | 'provider';
 
@@ -89,6 +91,8 @@ export function classify(
   txn: ClassifiableTransaction,
   rules: readonly Rule[],
   manualSlug?: string | null,
+  /** How the owner's name appears on payments, for recognising self-transfers. */
+  ownerNames: readonly string[] = [],
 ): Classification {
   if (manualSlug) return { categorySlug: manualSlug, source: 'manual' };
 
@@ -102,6 +106,10 @@ export function classify(
     if (ruleMatches(rule, txn)) {
       return { categorySlug: rule.categorySlug, source: 'rule', ruleValue: rule.matcherValue };
     }
+  }
+
+  if (isPaymentToSelf(txn.originalDescription, txn.merchantName, ownerNames)) {
+    return { categorySlug: TRANSFER, source: 'transfer' };
   }
 
   const mapped = mapProviderCategory(txn.providerCategoryPrimary, txn.providerCategoryDetailed);

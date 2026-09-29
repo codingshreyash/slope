@@ -17,6 +17,7 @@ import {
   institutions,
   plaidItems,
   transactions,
+  users,
 } from '@/db/schema';
 import {
   applyClassification,
@@ -409,5 +410,47 @@ describe('transfer matching sees freshly synced transactions', () => {
     expect(summary.transferPairs).toBe(1);
     expect(await slugOf(out)).toBe('transfer');
     expect(await slugOf(inn)).toBe('transfer');
+  });
+});
+
+describe('Zelle to yourself', () => {
+  it('is a transfer when it names you, and stays unknown when it names someone else', async () => {
+    const { checking } = await makeAccounts();
+    await db.insert(users).values({ handle: 'owner', displayName: 'Alex', transferNames: ['Alex Morgan'] });
+    const toSelf = await addTransaction({
+      accountId: checking,
+      amount: -150000n,
+      description: 'Zelle payment to Alex Morgan JPM99b3kx2',
+      primary: 'TRANSFER_OUT',
+      detailed: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+    });
+    const toFriend = await addTransaction({
+      accountId: checking,
+      amount: -6000n,
+      description: 'Zelle payment to Jamie Chen JPM99c',
+      primary: 'TRANSFER_OUT',
+      detailed: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+    });
+
+    await applyClassification();
+    expect(await slugOf(toSelf)).toBe('transfer');
+    expect(await slugOf(toFriend)).toBe('uncategorized');
+
+    // Re-running must not drop it: transfer state is cleared and re-derived.
+    await applyClassification();
+    expect(await slugOf(toSelf)).toBe('transfer');
+  });
+
+  it('is left alone until the owner has given a name', async () => {
+    const { checking } = await makeAccounts();
+    const id = await addTransaction({
+      accountId: checking,
+      amount: -150000n,
+      description: 'Zelle payment to Alex Morgan JPM99b3kx2',
+      primary: 'TRANSFER_OUT',
+      detailed: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+    });
+    await applyClassification();
+    expect(await slugOf(id)).toBe('uncategorized');
   });
 });

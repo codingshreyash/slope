@@ -57,6 +57,20 @@
       "when": 1788357581797,
       "tag": "0007_fearless_hitman",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1790640520833,
+      "tag": "0008_robust_mentor",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1790640633799,
+      "tag": "0009_white_gauntlet",
+      "breakpoints": true
     }
   ]
 }

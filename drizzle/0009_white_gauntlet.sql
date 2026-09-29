@@ -1,0 +1,1 @@
+ALTER TABLE "transactions" ADD COLUMN "split_prompt_dismissed" boolean DEFAULT false NOT NULL;
