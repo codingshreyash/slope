@@ -1,8 +1,9 @@
 import { desc, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { categorizationRules, webauthnCredentials } from '@/db/schema';
+import { categorizationRules, users, webauthnCredentials } from '@/db/schema';
 import { ListGroup, ListRow } from '@/components/ListRow';
 import { SignOutButton } from '@/components/SignOutButton';
+import { TransferNamesForm } from '@/components/TransferNamesForm';
 import { BackLink } from '@/components/BackLink';
 import { env } from '@/lib/env';
 import { formatDay } from '@/lib/format';
@@ -19,7 +20,7 @@ export const dynamic = 'force-dynamic';
 export default async function SettingsPage() {
   const tz = env().SLOPE_TZ;
   const today = todayInTimeZone(tz);
-  const [passkeys, [rules]] = await Promise.all([
+  const [passkeys, [rules], [owner]] = await Promise.all([
     db
       .select({
         id: webauthnCredentials.id,
@@ -32,6 +33,7 @@ export default async function SettingsPage() {
       .from(webauthnCredentials)
       .orderBy(desc(webauthnCredentials.lastUsedAt)),
     db.select({ n: sql<number>`count(*)::int` }).from(categorizationRules),
+    db.select({ names: users.transferNames }).from(users).limit(1),
   ]);
 
   const day = (d: Date) => formatDay(todayInTimeZone(tz, d), today);
@@ -51,6 +53,10 @@ export default async function SettingsPage() {
             valueDetail={rules.n > 0 ? String(rules.n) : undefined}
           />
           <ListRow href="/import" title="Import a statement" detail="Add older history from a CSV file" />
+        </ListGroup>
+
+        <ListGroup title="Transfers to yourself">
+          <TransferNamesForm names={owner?.names ?? []} />
         </ListGroup>
 
         <ListGroup title="Security">

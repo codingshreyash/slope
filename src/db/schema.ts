@@ -38,6 +38,12 @@ export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   handle: text('handle').notNull(),
   displayName: text('display_name').notNull(),
+  /**
+   * The owner's name as banks and payment apps print it ("Alex Morgan",
+   * "A Morgan"). A Zelle or Venmo payment naming one of these went to the
+   * owner's own account, so it is a transfer rather than spending.
+   */
+  transferNames: text('transfer_names').array().notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('users_handle_key').on(t.handle)]);
 
@@ -263,6 +269,11 @@ export const transactions = pgTable('transactions', {
    * (spec §25). Set by the user, or automatically for a matched transfer.
    */
   excludedFromSpending: boolean('excluded_from_spending').notNull().default(false),
+  /**
+   * The owner said a large shared-looking charge (a big dinner) was all
+   * theirs, so Slope stops asking whether to split it. Sync never writes it.
+   */
+  splitPromptDismissed: boolean('split_prompt_dismissed').notNull().default(false),
   /** The opposite leg of a matched transfer, if one was found. */
   transferPairId: uuid('transfer_pair_id'),
   /**

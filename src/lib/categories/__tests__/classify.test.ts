@@ -212,3 +212,27 @@ describe('statement padding does not defeat a rule', () => {
     expect(ruleMatches(rule('UBER   EATS'), txn('UBER EATS HELP'))).toBe(true);
   });
 });
+
+describe('payments to yourself', () => {
+  const zelle = {
+    merchantName: null,
+    originalDescription: 'Zelle payment to Alex Morgan JPM99b3kx2',
+    providerCategoryPrimary: 'TRANSFER_OUT',
+    providerCategoryDetailed: 'TRANSFER_OUT_ACCOUNT_TRANSFER',
+  };
+
+  it('are transfers when the name is the owner’s', () => {
+    expect(classify(zelle, [], null, ['Alex Morgan'])).toEqual({ categorySlug: 'transfer', source: 'transfer' });
+  });
+
+  it('stay uncategorized when the payment is to someone else', () => {
+    const friend = { ...zelle, originalDescription: 'Zelle payment to Jamie Chen JPM99c' };
+    expect(classify(friend, [], null, ['Alex Morgan']).categorySlug).toBe('uncategorized');
+  });
+
+  it('yield to a rule and to the owner’s own choice', () => {
+    const rule = { matcherType: 'description_contains', matcherValue: 'zelle', categorySlug: 'bills_utilities', priority: 1 };
+    expect(classify(zelle, [rule], null, ['Alex Morgan']).categorySlug).toBe('bills_utilities');
+    expect(classify(zelle, [], 'dining', ['Alex Morgan']).categorySlug).toBe('dining');
+  });
+});
