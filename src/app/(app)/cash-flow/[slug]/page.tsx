@@ -1,146 +1,155 @@
-import { BackLink } from '@/components/BackLink';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, categories, transactions } from '@/db/schema';
-import { Amount } from '@/components/Amount';
-import { ScreenHeading } from '@/components/Placeholder';
-import { env } from '@/lib/env';
-import { todayInTimeZone } from '@/lib/dates';
-import { monthKeyOf } from '@/lib/cashflow/monthly';
-import { format } from '@/lib/money';
+import { BackLink } from '@/components/BackLink';
+import { HeroLabel } from '@/components/ScrubHero';
+import { ListGroup, ListRow } from '@/components/ListRow';
+import { getCashFlow } from '@/lib/cashflow/service';
+import { median, monthKeyOf } from '@/lib/cashflow/monthly';
+import { format, type Money } from '@/lib/money';
+import { formatMonthName, formatMonthYear, formatRelativeDay } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
+/** Same rule as the Cash Flow baseline: six complete months, or nothing. */
+const MONTHS_FOR_TYPICAL = 6;
+
 /**
- * Category detail (spec §9).
+ * Category detail (spec §9): this month in one category, against what a
+ * normal month in it looks like, and the transactions behind the number.
  *
- * Current spending, the same category across previous months, and the
- * transactions behind the number. Deviation from a baseline is shown only once
- * a real baseline exists — a "31% above typical" computed from two months
- * would be a confident-sounding invention.
+ * "Typical" is the median of the last six complete months, counting a month
+ * with nothing in the category as zero — leaving those out would make an
+ * occasional category look like a monthly one.
  */
 export default async function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
 
-  const [category] = await db
-    .select()
-    .from(categories)
-    .where(eq(categories.slug, slug))
-    .limit(1);
-
+  const [category] = await db.select().from(categories).where(eq(categories.slug, slug)).limit(1);
   if (!category) notFound();
 
-  const rows = await db
-    .select({
-      id: transactions.id,
-      date: transactions.date,
-      amount: transactions.amount,
-      currency: transactions.currency,
-      merchantName: transactions.merchantName,
-      originalDescription: transactions.originalDescription,
-      excluded: transactions.excludedFromSpending,
-      accountName: accounts.name,
-    })
-    .from(transactions)
-    .innerJoin(accounts, eq(accounts.id, transactions.accountId))
-    .where(and(eq(transactions.categoryId, category.id), eq(transactions.excludedFromSpending, false)))
-    .orderBy(desc(transactions.date));
+  const [rows, cashFlow] = await Promise.all([
+    db
+      .select({
+        id: transactions.id,
+        date: transactions.date,
+        amount: transactions.amount,
+        currency: transactions.currency,
+        merchantName: transactions.merchantName,
+        originalDescription: transactions.originalDescription,
+        pending: transactions.pending,
+        accountName: accounts.name,
+      })
+      .from(transactions)
+      .innerJoin(accounts, eq(accounts.id, transactions.accountId))
+      .where(and(eq(transactions.categoryId, category.id), eq(transactions.excludedFromSpending, false)))
+      .orderBy(desc(transactions.date)),
+    getCashFlow(),
+  ]);
 
-  const today = todayInTimeZone(env().SLOPE_TZ);
+  const today = cashFlow?.today ?? rows[0]?.date ?? '1970-01-01';
   const currentMonth = monthKeyOf(today);
-  const currency = rows[0]?.currency ?? 'USD';
+  const currency = rows[0]?.currency ?? cashFlow?.currency ?? 'USD';
+  const money = (minor: bigint): Money => ({ minor, currency });
+  const whole = (minor: bigint) => format(money(minor), { compactCents: true });
 
+  // Spending in this category by month, as a positive magnitude.
   const byMonth = new Map<string, bigint>();
   for (const row of rows) {
     const month = monthKeyOf(row.date);
     byMonth.set(month, (byMonth.get(month) ?? 0n) - row.amount);
   }
 
-  const months = [...byMonth.entries()].sort(([a], [b]) => b.localeCompare(a));
-  const currentTotal = byMonth.get(currentMonth) ?? 0n;
+  const complete = [...(cashFlow?.complete ?? [])].sort();
+  const lastComplete = complete.slice(-MONTHS_FOR_TYPICAL);
+  const typical =
+    lastComplete.length >= MONTHS_FOR_TYPICAL
+      ? median(lastComplete.map((m) => money(byMonth.get(m) ?? 0n)), currency)
+      : null;
+
+  const current = byMonth.get(currentMonth) ?? 0n;
+  const shownMonths = [...complete.slice(-12), currentMonth]
+    .filter((m, i, all) => all.indexOf(m) === i)
+    .reverse();
+  const peak = shownMonths.reduce((max, m) => {
+    const v = byMonth.get(m) ?? 0n;
+    return v > max ? v : max;
+  }, 1n);
   const currentRows = rows.filter((r) => monthKeyOf(r.date) === currentMonth);
+  const listed = currentRows.length > 0 ? currentRows : rows.slice(0, 20);
 
   return (
     <>
       <BackLink href="/cash-flow">Cash Flow</BackLink>
-      <ScreenHeading>{category.name}</ScreenHeading>
 
-      <section className="rounded-xl border border-border bg-card px-5 py-5">
-        <h2 className="text-[13px] font-medium text-text-secondary">This month</h2>
-        <p data-money className="mt-2 text-hero font-semibold tracking-tight text-text">
-          {format({ minor: currentTotal, currency })}
+      <section>
+        <HeroLabel>
+          {category.name} in {formatMonthName(currentMonth)}
+        </HeroLabel>
+        <p data-money className="mt-1 text-hero font-semibold tracking-tight text-text">
+          {whole(current)}
         </p>
-        <p className="mt-2 text-label leading-relaxed text-text-muted">
-          {/*
-            No "% above typical" until six complete months exist. Computing a
-            deviation from two months would be a confident-sounding invention.
-          */}
-          Comparison against a typical month appears once Slope has six complete months.
+        <p className="mt-1.5 text-[13px] text-text-muted">
+          {typical ? (
+            <>
+              Typical month {whole(typical.minor)}
+              {typical.minor > 0n && current > typical.minor && (
+                <span className="text-text-secondary"> · {whole(current - typical.minor)} more so far</span>
+              )}
+            </>
+          ) : (
+            `A typical month appears after ${MONTHS_FOR_TYPICAL} complete months`
+          )}
         </p>
       </section>
 
-      {months.length > 1 && (
-        <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
-          <header className="border-b border-border px-5 py-4">
-            <h2 className="text-body font-medium text-text">By month</h2>
-          </header>
-          <ul>
-            {months.map(([month, amount]) => (
-              <li
-                key={month}
-                className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 last:border-b-0"
-              >
-                <span className="text-body text-text">
-                  {new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', {
-                    month: 'long',
-                    year: 'numeric',
-                    timeZone: 'UTC',
-                  })}
-                </span>
-                <Amount
-                  minor={amount}
-                  currency={currency}
-                  className="shrink-0 text-body text-text"
+      {shownMonths.length > 1 && (
+        <div className="mt-8">
+          <ListGroup title="By month">
+            {shownMonths.map((month) => {
+              const amount = byMonth.get(month) ?? 0n;
+              const share = Number((amount * 1000n) / peak) / 10;
+              return (
+                <ListRow
+                  key={month}
+                  title={month === currentMonth ? `${formatMonthYear(`${month}-01`)} so far` : formatMonthYear(`${month}-01`)}
+                  detail={
+                    <span className="mt-1.5 block h-1 w-full overflow-hidden rounded-full bg-card-active" aria-hidden>
+                      <span
+                        className={`block h-full rounded-full ${month === currentMonth ? 'bg-brand' : 'bg-text-muted'}`}
+                        style={{ width: `${Math.max(share, amount > 0n ? 1 : 0)}%` }}
+                      />
+                    </span>
+                  }
+                  value={whole(amount)}
                 />
-              </li>
-            ))}
-          </ul>
-        </section>
+              );
+            })}
+          </ListGroup>
+        </div>
       )}
 
-      <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
-        <header className="border-b border-border px-5 py-4">
-          <h2 className="text-body font-medium text-text">
-            {currentRows.length > 0 ? 'This month’s transactions' : 'Most recent'}
-          </h2>
-        </header>
-        <ul>
-          {(currentRows.length > 0 ? currentRows : rows.slice(0, 30)).map((row) => (
-            <li key={row.id}>
-              <Link
+      {listed.length > 0 && (
+        <div className="mt-8">
+          <ListGroup title={currentRows.length > 0 ? `In ${formatMonthName(currentMonth)}` : 'Most recent'}>
+            {listed.map((row) => (
+              <ListRow
+                key={row.id}
                 href={`/transactions/${row.id}`}
-                className="flex items-baseline justify-between gap-4 border-b border-border px-5 py-3 transition-colors last:border-b-0 active:bg-card-active"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-body text-text">
-                    {row.merchantName ?? row.originalDescription}
+                title={row.merchantName ?? row.originalDescription}
+                detail={`${row.pending ? 'Pending · ' : ''}${formatRelativeDay(row.date, today)} · ${row.accountName}`}
+                value={
+                  <span className={row.amount > 0n ? 'text-positive' : undefined}>
+                    {format({ minor: row.amount, currency: row.currency }, { signed: true })}
                   </span>
-                  <span className="mt-0.5 block truncate text-label text-text-muted">
-                    {row.date} · {row.accountName}
-                  </span>
-                </span>
-                <Amount
-                  minor={row.amount}
-                  currency={row.currency}
-                  className="shrink-0 text-body text-text"
-                />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+                }
+                chevron={false}
+              />
+            ))}
+          </ListGroup>
+        </div>
+      )}
     </>
   );
 }
