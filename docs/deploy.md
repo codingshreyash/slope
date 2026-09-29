@@ -45,6 +45,30 @@ vercel --prod
 The first deploy will fail to boot until step 5 — env validation is fail-fast by
 design.
 
+## Database changes on deploy
+
+Production deploys apply migrations automatically. Vercel runs the
+`vercel-build` script instead of `build`, which runs `scripts/vercel-migrate.mts`
+and then `next build`:
+
+- **Production only.** Preview deploys skip it, so an unmerged branch never
+  changes the real database, even if previews share its URL.
+- **Fails closed.** If a migration fails, the build fails and the deployment
+  already live keeps serving.
+- **Direct connection when available.** It uses `DATABASE_URL_UNPOOLED` (set by
+  Vercel's Neon integration) in preference to the pooled `DATABASE_URL`.
+- `pnpm build` on your machine is unchanged and needs no database.
+
+Because the old deployment keeps serving until the new one is promoted, every
+migration must be safe for the previous code: add columns and tables freely,
+but rename or drop only in a later deploy, once nothing reads the old shape.
+
+To apply migrations by hand (for example before a CLI deploy):
+
+```bash
+DATABASE_URL='<production url>' pnpm db:migrate
+```
+
 ## 5. Environment variables
 
 Set these in the Vercel project (Settings → Environment Variables). Take the
