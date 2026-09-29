@@ -1,9 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { ruleMatches } from '@/lib/categories/classify';
 import { db } from '@/db';
-import { categories, categorizationRules } from '@/db/schema';
+import { categories, categorizationRules, transactions } from '@/db/schema';
 import { requireUnlocked } from '@/lib/auth/guard';
 import {
   applyClassification,
@@ -59,6 +60,57 @@ export async function categorizeTransaction(formData: FormData): Promise<void> {
 
   revalidatePath('/transactions');
   revalidatePath('/');
+}
+
+/**
+ * Set one transaction's category. Called straight from the picker, so a tap
+ * is a save; there is no separate confirm step to forget.
+ */
+export async function setCategory(transactionId: string, categorySlug: string): Promise<void> {
+  await requireUnlocked();
+  if (!transactionId || !categorySlug) return;
+  await setManualCategory(transactionId, categorySlug);
+  revalidatePath('/transactions');
+  revalidatePath('/cash-flow');
+  revalidatePath('/');
+}
+
+/**
+ * File every transaction whose description contains `matchText` under a
+ * category, past and future. Returns how many transactions it now covers, so
+ * the owner sees what the rule did.
+ */
+export async function addRule(categorySlug: string, matchText: string): Promise<{ matched: number }> {
+  await requireUnlocked();
+  const value = matchText.trim().slice(0, 80);
+  // A rule for "transfer" or "uncategorized" would be a rule to know nothing.
+  if (!value || ['transfer', 'uncategorized'].includes(categorySlug)) return { matched: 0 };
+
+  const [category] = await db.select().from(categories).where(eq(categories.slug, categorySlug)).limit(1);
+  if (!category) return { matched: 0 };
+
+  const [rule] = await db
+    .insert(categorizationRules)
+    .values({ matcherType: 'description_contains', matcherValue: value, categoryId: category.id, priority: 100 })
+    .returning();
+  await applyClassification();
+
+  // Counted with the classifier's own matcher, so the number cannot disagree
+  // with what the rule actually did.
+  const filed = await db
+    .select({ merchantName: transactions.merchantName, originalDescription: transactions.originalDescription })
+    .from(transactions)
+    .where(and(eq(transactions.categoryId, category.id), eq(transactions.categorySource, 'rule')));
+  const matcher = { ...rule, categorySlug };
+  const matched = filed.filter((t) =>
+    ruleMatches(matcher, { ...t, providerCategoryPrimary: null, providerCategoryDetailed: null }),
+  ).length;
+
+  revalidatePath('/transactions');
+  revalidatePath('/cash-flow');
+  revalidatePath('/settings/rules');
+  revalidatePath('/');
+  return { matched };
 }
 
 export async function toggleExclusion(formData: FormData): Promise<void> {

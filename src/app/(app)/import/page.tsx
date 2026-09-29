@@ -57,7 +57,7 @@ export default async function ImportPage({
       )}
 
       <form action={uploadStatement} className="rounded-xl border border-border bg-card px-5 py-5">
-        <label className="block text-label uppercase tracking-wider text-text-muted">Account</label>
+        <label className="block text-[13px] font-medium text-text-secondary">Account</label>
         <select
           name="accountId"
           required
@@ -71,7 +71,7 @@ export default async function ImportPage({
           ))}
         </select>
 
-        <label className="mt-4 block text-label uppercase tracking-wider text-text-muted">
+        <label className="mt-4 block text-[13px] font-medium text-text-secondary">
           Format
         </label>
         <select
@@ -86,7 +86,7 @@ export default async function ImportPage({
           ))}
         </select>
 
-        <label className="mt-4 block text-label uppercase tracking-wider text-text-muted">
+        <label className="mt-4 block text-[13px] font-medium text-text-secondary">
           Date order
         </label>
         <select
@@ -99,7 +99,7 @@ export default async function ImportPage({
           <option value="iso">ISO (2026-03-04)</option>
         </select>
 
-        <label className="mt-4 block text-label uppercase tracking-wider text-text-muted">
+        <label className="mt-4 block text-[13px] font-medium text-text-secondary">
           CSV file
         </label>
         <input

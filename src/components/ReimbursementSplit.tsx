@@ -38,7 +38,7 @@ export function ReimbursementSplit({
 
   if (splits.length > 0) {
     return (
-      <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
+      <section className="mt-8 overflow-hidden rounded-xl bg-card">
         <header className="border-b border-border px-5 py-4">
           <h2 className="text-body font-medium text-text">Split</h2>
         </header>
@@ -59,57 +59,56 @@ export function ReimbursementSplit({
           <input type="hidden" name="transactionId" value={transactionId} />
           <button
             type="submit"
-            className="w-full rounded-lg border border-border bg-card-active px-4 py-2.5 text-body text-text active:opacity-80"
+            className="inline-flex h-10 items-center rounded-full bg-card-active px-5 text-[14px] text-text active:opacity-80"
           >
             Remove split
           </button>
-          <p className="mt-2 text-label leading-relaxed text-text-muted">
-            The Reimbursement part counts as neither spending nor income. Categorize the
-            repayment as Reimbursement too when it arrives — otherwise it lands in income and
-            cancels the correction.
+          <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
+            The Reimbursement part counts as neither spending nor income. File the repayment as
+            Reimbursement too when it arrives, or it will count as income.
           </p>
         </form>
       </section>
     );
   }
 
+  // Collapsed: splitting is occasional, and an open form on every transaction
+  // is noise on the ones it does not apply to.
   return (
-    <form action={splitForReimbursement} className="mt-4">
-      <input type="hidden" name="transactionId" value={transactionId} />
-      <input type="hidden" name="currency" value={currency} />
-
-      <fieldset className="rounded-xl border border-border bg-card px-5 py-4">
-        <legend className="px-1 text-label uppercase tracking-wider text-text-muted">
-          I paid for other people
-        </legend>
-
-        <label className="mt-2 block text-body text-text-secondary">
-          How much of {formatted} was actually yours?
+    <details className="group mt-8 rounded-xl bg-card">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-body text-text [&::-webkit-details-marker]:hidden">
+        I paid for other people
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden className="text-text-muted transition-transform group-open:rotate-90">
+          <path d="M8 5l5 5-5 5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </summary>
+      <form action={splitForReimbursement} className="px-4 pb-4">
+        <input type="hidden" name="transactionId" value={transactionId} />
+        <input type="hidden" name="currency" value={currency} />
+        <label htmlFor="own-share" className="block text-[13px] text-text-secondary">
+          How much of {formatted} was yours?
         </label>
         <input
+          id="own-share"
           name="ownShare"
           value={share}
           onChange={(e) => setShare(e.target.value)}
           inputMode="decimal"
           placeholder={magnitude}
-          className="mt-2 w-full rounded-lg border border-border bg-surface px-3 py-2 text-body text-text outline-none placeholder:text-text-muted focus:border-brand"
+          className="mt-2 h-11 w-full rounded-lg bg-card-active px-3 text-body text-text outline-none placeholder:text-text-muted focus:ring-2 focus:ring-brand/60"
         />
-
-        <p className="mt-2 text-label leading-relaxed text-text-muted">
-          The rest becomes Reimbursement and counts as neither spending nor income. When the
-          repayment arrives, categorize it as Reimbursement too — splitting the expense but
-          leaving the repayment as income would overstate income by exactly the amount you
-          reclaimed.
+        <p className="mt-2 text-[13px] leading-relaxed text-text-muted">
+          The rest counts as neither spending nor income. When they pay you back, file that
+          payment as Reimbursement too, or it will count as income.
         </p>
-
         <button
           type="submit"
           disabled={!share.trim()}
-          className="mt-3 w-full rounded-lg bg-brand px-4 py-2.5 text-body font-medium text-on-brand transition-opacity active:opacity-80 disabled:opacity-40"
+          className="mt-3 inline-flex h-10 items-center rounded-full bg-card-active px-5 text-[14px] font-medium text-text transition-opacity active:opacity-80 disabled:opacity-40"
         >
           Split
         </button>
-      </fieldset>
-    </form>
+      </form>
+    </details>
   );
 }

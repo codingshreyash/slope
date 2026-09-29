@@ -1,9 +1,9 @@
 import { BackLink } from '@/components/BackLink';
 import { notFound } from 'next/navigation';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, categories, transactions } from '@/db/schema';
-import { Amount } from '@/components/Amount';
+import { ListGroup, ListRow } from '@/components/ListRow';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { ReimbursementSplit } from '@/components/ReimbursementSplit';
 import { getSplits } from '@/lib/categories/apply';
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
  * Transaction detail (spec §10).
  *
  * A page rather than a sheet: it is linkable, it survives a refresh, and it
- * needs no client-side state machine. UI polish is Phase 3's business.
+ * needs no client-side state machine.
  */
 export default async function TransactionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -31,9 +31,18 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
 
   if (!row) notFound();
 
-  const [allCategories, splits] = await Promise.all([
+  const [allCategories, splits, [nextUncategorized]] = await Promise.all([
     db.select().from(categories).orderBy(asc(categories.sortOrder)),
     getSplits(id),
+    // The next one still waiting, newest first, so "Next" walks the same
+    // order as the Needs category filter.
+    db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .innerJoin(categories, eq(categories.id, transactions.categoryId))
+      .where(and(eq(categories.kind, 'uncategorized'), ne(transactions.id, id)))
+      .orderBy(desc(transactions.date), desc(transactions.createdAt))
+      .limit(1),
   ]);
 
   const { txn, account, category } = row;
@@ -46,56 +55,55 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
    */
   const suggestedRule = txn.merchantName ?? guessRuleValue(txn.originalDescription);
 
+  const source: Record<string, string> = {
+    manual: 'set by you',
+    rule: 'by a rule',
+    provider: 'from your bank',
+    transfer: 'matched transfer',
+  };
+
   return (
     <>
       <BackLink href="/transactions">Transactions</BackLink>
 
-      <section className="rounded-xl border border-border bg-card px-5 py-5">
-        <h1 className="text-body font-medium text-text">
+      <section>
+        <h1 className="text-body font-medium text-text-secondary">
           {txn.merchantName ?? txn.originalDescription}
         </h1>
-        <p data-money className="mt-2 text-metric font-semibold tracking-tight text-text">
-          <Amount minor={txn.amount} currency={txn.currency} signed />
+        <p
+          data-money
+          className={`mt-1 text-hero font-semibold tracking-tight ${txn.amount > 0n && category?.kind === 'income' ? 'text-positive' : 'text-text'}`}
+        >
+          {format({ minor: txn.amount, currency: txn.currency }, { signed: true })}
         </p>
-
-        <dl className="mt-4 space-y-2 border-t border-border pt-4 text-body">
-          <div className="flex justify-between gap-4">
-            <dt className="text-text-muted">Date</dt>
-            <dd className="text-text">{txn.date}</dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-text-muted">Account</dt>
-            <dd className="truncate text-text">{account.name}</dd>
-          </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-text-muted">Category</dt>
-            <dd className="text-text">
-              {category?.name ?? 'Uncategorized'}
-              {txn.categorySource ? (
-                <span className="text-text-muted"> · {txn.categorySource}</span>
-              ) : null}
-            </dd>
-          </div>
-          {txn.pending && (
-            <div className="flex justify-between gap-4">
-              <dt className="text-text-muted">Status</dt>
-              <dd className="text-warning">Pending</dd>
-            </div>
-          )}
-          <div className="flex justify-between gap-4">
-            <dt className="shrink-0 text-text-muted">Description</dt>
-            <dd className="text-right text-text-secondary">{txn.originalDescription}</dd>
-          </div>
-        </dl>
+        <p className="mt-1.5 text-[13px] text-text-muted">
+          {txn.pending && <span className="text-text-secondary">Pending · </span>}
+          {formatLongDay(txn.date)}
+        </p>
       </section>
+
+      <div className="mt-8">
+        <ListGroup>
+          <ListRow title="Account" value={account.name} valueDetail={account.mask ? `·${account.mask}` : undefined} />
+          <ListRow
+            title="Category"
+            value={category?.kind === 'uncategorized' || !category ? <span className="text-warning">Needs category</span> : category.name}
+            valueDetail={txn.categorySource ? source[txn.categorySource] : undefined}
+          />
+          <ListRow title="On statement" detail={txn.originalDescription} wrap />
+        </ListGroup>
+      </div>
 
       <CategoryPicker
         transactionId={txn.id}
         currentSlug={category?.slug ?? 'uncategorized'}
         categories={allCategories.map((c) => ({ slug: c.slug, name: c.name, kind: c.kind }))}
         suggestedRule={suggestedRule}
+        nextUncategorizedId={nextUncategorized?.id ?? null}
       />
 
+      {/* Only money out can have been partly someone else's. */}
+      {(txn.amount < 0n || splits.length > 0) && (
       <ReimbursementSplit
         transactionId={txn.id}
         currency={txn.currency}
@@ -114,19 +122,21 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
           categoryKind: s.categoryKind,
         }))}
       />
+      )}
 
-      <form action={toggleExclusion} className="mt-4">
+      <form action={toggleExclusion} className="mt-8">
         <input type="hidden" name="transactionId" value={txn.id} />
         <input type="hidden" name="excluded" value={String(!txn.excludedFromSpending)} />
         <button
           type="submit"
-          className="w-full rounded-lg border border-border bg-card px-4 py-3 text-body text-text active:bg-card-active"
+          className="flex min-h-12 w-full items-center justify-center rounded-xl bg-card px-4 text-body text-text active:bg-card-active"
         >
-          {txn.excludedFromSpending ? 'Include in spending' : 'Exclude from spending'}
+          {txn.excludedFromSpending ? 'Count in income and spending' : 'Leave out of income and spending'}
         </button>
-        <p className="mt-2 px-1 text-label leading-relaxed text-text-muted">
-          Excluded transactions stay in this history but are left out of income and
-          spending totals.
+        <p className="mt-2 px-1 text-[13px] leading-relaxed text-text-muted">
+          {txn.excludedFromSpending
+            ? 'Left out of totals. It stays in your history.'
+            : 'For one-offs that would distort a month, like a deposit you are holding for someone.'}
         </p>
       </form>
     </>
@@ -145,4 +155,15 @@ function guessRuleValue(description: string): string {
     .replace(/\s+\d{4,}.*$/, '')
     .trim()
     .slice(0, 40);
+}
+
+/** "Sunday, September 20, 2026" — a financial date, so formatted in UTC. */
+function formatLongDay(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
 }
