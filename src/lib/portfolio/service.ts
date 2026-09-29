@@ -86,7 +86,16 @@ export interface PortfolioView {
   series: { date: FinancialDate; value: string }[];
 }
 
-export async function getPortfolio(requested: RangeKey): Promise<PortfolioView | null> {
+/**
+ * The portfolio, or one account of it. Scoping by account runs exactly the same
+ * valuation and return logic over that account's holdings, snapshots and
+ * flows, so an account's figures cannot be computed differently from the
+ * whole's.
+ */
+export async function getPortfolio(
+  requested: RangeKey,
+  { accountId }: { accountId?: string } = {},
+): Promise<PortfolioView | null> {
   const today = todayInTimeZone(env().SLOPE_TZ);
 
   const holdingRows = await db
@@ -101,6 +110,7 @@ export async function getPortfolio(requested: RangeKey): Promise<PortfolioView |
     .innerJoin(accounts, eq(accounts.id, investmentHoldings.accountId))
     .innerJoin(plaidItems, eq(plaidItems.id, accounts.plaidItemId))
     .innerJoin(institutions, eq(institutions.id, plaidItems.institutionId))
+    .where(accountId ? eq(investmentHoldings.accountId, accountId) : undefined)
     .orderBy(asc(accounts.name));
 
   if (holdingRows.length === 0) return null;
