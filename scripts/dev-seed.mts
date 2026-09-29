@@ -221,6 +221,16 @@ txn('checking', addDays(today, -11), -8400n, 'Venmo', 'VENMO PAYMENT 1043227', '
 txn('checking', addDays(today, -6), 4250n, 'Venmo', 'VENMO CASHOUT', 'TRANSFER_IN', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS');
 txn('checking', addDays(today, -3), -12000n, null, 'ATM WITHDRAWAL 0921 BLEECKER ST', 'TRANSFER_OUT', 'TRANSFER_OUT_WITHDRAWAL');
 
+// Zelle both ways: to the owner's own account at a bank Slope does not see
+// (a transfer, recognised by name), and to and from a friend (not one).
+txn('checking', addDays(today, -40), -150000n, 'Zelle', 'Zelle payment to Alex Morgan JPM99b3kx2', 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER');
+txn('checking', addDays(today, -9), -6000n, 'Zelle', 'Zelle payment to Jamie Chen JPM99c4r1', 'TRANSFER_OUT', 'TRANSFER_OUT_ACCOUNT_TRANSFER');
+txn('checking', addDays(today, -8), 4500n, 'Zelle', 'Zelle payment from Jamie Chen WFCT0Q9', 'TRANSFER_IN', 'TRANSFER_IN_ACCOUNT_TRANSFER');
+
+// Dinners big enough that someone else probably ate too.
+card(addDays(today, -4), -18640n, 'Carbone', 'CARBONE NEW YORK', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT');
+card(addDays(today, -16), -14275n, 'Lilia', 'LILIA BROOKLYN', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT');
+
 const OPENING: Record<Txn['account'], bigint> = {
   checking: 684210n,
   savings: 1850000n,
@@ -409,6 +419,16 @@ for (const key of ['brokerage', 'retirement'] as const) {
 }
 
 await storeBenchmarkPrices(SP500, spx);
+
+// The owner, and how payment apps print their name. dev:session reuses this row.
+const [owner] = await db.select().from(schema.users).limit(1);
+if (owner) {
+  if (owner.transferNames.length === 0) {
+    await db.update(schema.users).set({ transferNames: ['Alex Morgan'] });
+  }
+} else {
+  await db.insert(schema.users).values({ handle: 'dev', displayName: 'Alex Morgan', transferNames: ['Alex Morgan'] });
+}
 
 // The same pass a real sync ends with.
 await recordObservedSnapshots();

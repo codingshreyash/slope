@@ -1,6 +1,7 @@
 import { BackLink } from '@/components/BackLink';
 import Link from 'next/link';
-import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { listSplitCandidates } from '@/lib/categories/split-candidates';
 import { db } from '@/db';
 import { accounts, categories, transactions } from '@/db/schema';
 import { format } from '@/lib/money';
@@ -25,13 +26,17 @@ export default async function TransactionsPage({
 }) {
   const params = await searchParams;
   const onlyUncategorized = params.filter === 'uncategorized';
+  const onlySplit = params.filter === 'split';
   const accountId = params.account && /^[0-9a-f-]{36}$/i.test(params.account) ? params.account : null;
   const query = params.q?.trim().slice(0, 80) || null;
   const limit = Math.min(Math.max(Number(params.limit) || PAGE, PAGE), 2000);
   const today = todayInTimeZone(env().SLOPE_TZ);
 
+  const splitIds = (await listSplitCandidates(today)).map((c) => c.id);
+
   const conditions: SQL[] = [];
   if (onlyUncategorized) conditions.push(eq(categories.kind, 'uncategorized'));
+  if (onlySplit) conditions.push(splitIds.length > 0 ? inArray(transactions.id, splitIds) : sql`false`);
   if (accountId) conditions.push(eq(transactions.accountId, accountId));
   if (query) {
     // Escape LIKE wildcards so a search for "100%" means the text.
@@ -99,12 +104,17 @@ export default async function TransactionsPage({
       </form>
 
       <nav className="mt-3 flex flex-wrap gap-2" aria-label="Filter">
-        <Chip href={href({ filter: null })} active={!onlyUncategorized}>
+        <Chip href={href({ filter: null })} active={!onlyUncategorized && !onlySplit}>
           All
         </Chip>
         {(counts?.uncategorized ?? 0) > 0 || onlyUncategorized ? (
           <Chip href={href({ filter: 'uncategorized' })} active={onlyUncategorized}>
             Needs category {counts?.uncategorized ?? 0}
+          </Chip>
+        ) : null}
+        {splitIds.length > 0 || onlySplit ? (
+          <Chip href={href({ filter: 'split' })} active={onlySplit}>
+            Could be split {splitIds.length}
           </Chip>
         ) : null}
         {accountName && (
@@ -118,7 +128,9 @@ export default async function TransactionsPage({
         <p className="mt-16 text-center text-body text-text-secondary">
           {query
             ? `Nothing matches “${query}”`
-            : onlyUncategorized
+            : onlySplit
+              ? 'Nothing left to split'
+              : onlyUncategorized
               ? 'Everything has a category'
               : 'No transactions yet'}
         </p>

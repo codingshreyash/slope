@@ -182,3 +182,18 @@ export async function reclassifyAll(): Promise<void> {
   revalidatePath('/transactions');
   revalidatePath('/');
 }
+
+/** "It was all mine": stop suggesting a split for this transaction. */
+export async function dismissSplitPrompt(formData: FormData): Promise<void> {
+  await requireUnlocked();
+  const transactionId = String(formData.get('transactionId') ?? '');
+  if (!transactionId) return;
+
+  await db
+    .update(transactions)
+    .set({ splitPromptDismissed: true, updatedAt: new Date() })
+    .where(eq(transactions.id, transactionId));
+  revalidatePath(`/transactions/${transactionId}`);
+  revalidatePath('/transactions');
+  revalidatePath('/');
+}

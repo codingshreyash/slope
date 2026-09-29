@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { removeSplit, splitForReimbursement } from '@/app/(app)/transactions/actions';
+import { dismissSplitPrompt, removeSplit, splitForReimbursement } from '@/app/(app)/transactions/actions';
 
 export interface SplitPart {
   id: string;
@@ -26,6 +26,7 @@ export function ReimbursementSplit({
   magnitude,
   formatted,
   splits,
+  suggest = false,
 }: {
   transactionId: string;
   currency: string;
@@ -33,6 +34,8 @@ export function ReimbursementSplit({
   magnitude: string;
   formatted: string;
   splits: SplitPart[];
+  /** Open and ask, because this charge looks like it may have been shared. */
+  suggest?: boolean;
 }) {
   const [share, setShare] = useState('');
 
@@ -75,13 +78,19 @@ export function ReimbursementSplit({
   // Collapsed: splitting is occasional, and an open form on every transaction
   // is noise on the ones it does not apply to.
   return (
-    <details className="group mt-8 rounded-xl bg-card">
+    <details className="group mt-8 rounded-xl bg-card" open={suggest}>
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-body text-text [&::-webkit-details-marker]:hidden">
         I paid for other people
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden className="text-text-muted transition-transform group-open:rotate-90">
           <path d="M8 5l5 5-5 5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </summary>
+      {suggest && (
+        <p className="px-4 pb-3 text-[13px] leading-relaxed text-text-secondary">
+          A meal this size is often shared. If others owe you part of it, split it so only your
+          share counts as spending.
+        </p>
+      )}
       <form action={splitForReimbursement} className="px-4 pb-4">
         <input type="hidden" name="transactionId" value={transactionId} />
         <input type="hidden" name="currency" value={currency} />
@@ -109,6 +118,14 @@ export function ReimbursementSplit({
           Split
         </button>
       </form>
+      {suggest && (
+        <form action={dismissSplitPrompt} className="border-t border-border px-4 py-3">
+          <input type="hidden" name="transactionId" value={transactionId} />
+          <button type="submit" className="text-[14px] text-text-secondary active:opacity-60">
+            It was all mine
+          </button>
+        </form>
+      )}
     </details>
   );
 }
