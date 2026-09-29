@@ -45,3 +45,8 @@ export function isPaymentToSelf(
     return parts.length > 0 && parts.every((part) => present.has(part));
   });
 }
+
+/** A Zelle, Venmo, Cash App or similar person-to-person payment. */
+export function isPaymentApp(description: string, merchantName: string | null): boolean {
+  return PAYMENT_APP.test(`${merchantName ?? ''} ${description}`);
+}

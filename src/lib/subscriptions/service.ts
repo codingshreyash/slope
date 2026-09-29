@@ -5,6 +5,7 @@ import { categories, subscriptionCharges, subscriptions, transactions } from '@/
 import { env } from '@/lib/env';
 import { todayInTimeZone, daysBetween, type FinancialDate } from '@/lib/dates';
 import { normalizeMerchant } from './detect-key';
+import { isPaymentApp } from '@/lib/transfers/self';
 import {
   detectPriceChange,
   detectRecurrence,
@@ -56,6 +57,11 @@ export async function detectSubscriptions(): Promise<DetectionSummary> {
   for (const row of rows) {
     if (row.excluded) continue;
     if (!isEligibleCategory(row.slug, row.kind)) continue;
+    /*
+     * A fixed monthly Zelle to a landlord or a cleaner passes every numeric
+     * test, but paying a person is not subscribing to a service.
+     */
+    if (isPaymentApp(row.description, row.merchantName)) continue;
     const key = normalizeMerchant(row.merchantName, row.description);
     if (!key) continue;
     {

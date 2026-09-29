@@ -14,7 +14,7 @@
  */
 
 import { TRANSFER, UNCATEGORIZED, mapProviderCategory } from './taxonomy';
-import { isPaymentToSelf } from '@/lib/transfers/self';
+import { isPaymentApp, isPaymentToSelf } from '@/lib/transfers/self';
 
 export type CategorySource = 'manual' | 'rule' | 'transfer' | 'provider';
 
@@ -23,6 +23,8 @@ export interface ClassifiableTransaction {
   originalDescription: string;
   providerCategoryPrimary: string | null;
   providerCategoryDetailed: string | null;
+  /** Slope sign. Optional: only the payment-app fallback needs a direction. */
+  amount?: bigint;
 }
 
 export interface Rule {
@@ -113,6 +115,28 @@ export function classify(
   }
 
   const mapped = mapProviderCategory(txn.providerCategoryPrimary, txn.providerCategoryDetailed);
+
+  /*
+   * Money sent to someone else through a payment app, where the bank said
+   * nothing more specific: the owner's choice is to count it as spending.
+   * It was paid to another person and is gone, so leaving it out would
+   * understate spending. Money arriving the same way stays unplaced — a
+   * friend paying you back is not income.
+   *
+   * Only once the owner's name is known. Without it a Zelle to their own
+   * account cannot be told apart, and calling that spending is the costly
+   * mistake; it waits, and Home asks for the name.
+   */
+  if (
+    mapped === UNCATEGORIZED &&
+    ownerNames.some((n) => n.trim().length > 0) &&
+    txn.amount !== undefined &&
+    txn.amount < 0n &&
+    isPaymentApp(txn.originalDescription, txn.merchantName)
+  ) {
+    return { categorySlug: 'other_spending', source: 'provider' };
+  }
+
   return mapped === UNCATEGORIZED
     ? { categorySlug: UNCATEGORIZED, source: 'provider' }
     : { categorySlug: mapped, source: 'provider' };

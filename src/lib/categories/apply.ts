@@ -101,6 +101,7 @@ export async function applyClassification(): Promise<ClassificationSummary> {
         originalDescription: row.originalDescription,
         providerCategoryPrimary: row.providerCategoryPrimary,
         providerCategoryDetailed: row.providerCategoryDetailed,
+        amount: row.amount,
       },
       rules,
       manualSlug,

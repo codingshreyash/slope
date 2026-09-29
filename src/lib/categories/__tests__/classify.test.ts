@@ -225,9 +225,45 @@ describe('payments to yourself', () => {
     expect(classify(zelle, [], null, ['Alex Morgan'])).toEqual({ categorySlug: 'transfer', source: 'transfer' });
   });
 
-  it('stay uncategorized when the payment is to someone else', () => {
-    const friend = { ...zelle, originalDescription: 'Zelle payment to Jamie Chen JPM99c' };
-    expect(classify(friend, [], null, ['Alex Morgan']).categorySlug).toBe('uncategorized');
+  it('count as spending when the payment is to someone else', () => {
+    const friend = { ...zelle, originalDescription: 'Zelle payment to Jamie Chen JPM99c', amount: -6000n };
+    expect(classify(friend, [], null, ['Alex Morgan'])).toEqual({ categorySlug: 'other_spending', source: 'provider' });
+    const venmo = { ...friend, originalDescription: 'VENMO PAYMENT 1043227', merchantName: 'Venmo' };
+    expect(classify(venmo, [], null, ['Alex Morgan']).categorySlug).toBe('other_spending');
+  });
+
+  it('leave money from someone else for the owner to place', () => {
+    // A friend paying you back is not income, and guessing would inflate it.
+    const fromFriend = {
+      ...zelle,
+      originalDescription: 'Zelle payment from Jamie Chen WFCT0Q9',
+      providerCategoryPrimary: 'TRANSFER_IN',
+      providerCategoryDetailed: 'TRANSFER_IN_ACCOUNT_TRANSFER',
+      amount: 4500n,
+    };
+    expect(classify(fromFriend, [], null, ['Alex Morgan']).categorySlug).toBe('uncategorized');
+  });
+
+  it('keep the bank’s category when it has a real one', () => {
+    const rent = {
+      ...zelle,
+      originalDescription: 'ZELLE RENT 11 BEDFORD ST MGMT',
+      providerCategoryPrimary: 'RENT_AND_UTILITIES',
+      providerCategoryDetailed: 'RENT_AND_UTILITIES_RENT',
+      amount: -215000n,
+    };
+    expect(classify(rent, [], null, ['Alex Morgan']).categorySlug).toBe('bills_utilities');
+  });
+
+  it('wait until the owner’s name is known', () => {
+    // Without it, a Zelle to yourself would be counted as spending.
+    const friend = { ...zelle, originalDescription: 'Zelle payment to Jamie Chen JPM99c', amount: -6000n };
+    expect(classify(friend, [], null, []).categorySlug).toBe('uncategorized');
+  });
+
+  it('do not guess at an outflow without a payment app', () => {
+    const unknown = { ...zelle, originalDescription: 'ONLINE TRANSFER 88123', amount: -6000n };
+    expect(classify(unknown, [], null, ['Alex Morgan']).categorySlug).toBe('uncategorized');
   });
 
   it('yield to a rule and to the owner’s own choice', () => {
