@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { addRule, setCategory } from '@/app/(app)/transactions/actions';
 
 interface CategoryOption {
@@ -38,6 +39,7 @@ export function CategoryPicker({
   const [match, setMatch] = useState(suggestedRule);
   const [ruleResult, setRuleResult] = useState<number | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   const choose = (slug: string) => {
     if (slug === selected || pending) return;
@@ -49,6 +51,9 @@ export function CategoryPicker({
       try {
         await setCategory(transactionId, slug);
         setSaved(true);
+        // Saving can file other charges from this merchant too, so "Next"
+        // is re-read rather than trusted from before the tap.
+        router.refresh();
       } catch {
         setSelected(previous);
         setFailed(true);

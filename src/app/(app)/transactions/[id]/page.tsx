@@ -96,6 +96,7 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
     rule: 'by a rule',
     provider: 'from your bank',
     history: 'like your other charges here',
+    split: 'kept with its split',
     transfer: 'between your accounts',
   };
 

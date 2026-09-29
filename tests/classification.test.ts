@@ -513,3 +513,22 @@ describe('categorizing from history', () => {
     expect(await slugOf(other)).toBe('dining');
   });
 });
+
+describe('a split keeps its category without teaching it', () => {
+  it('pins a history-filed category as split, not as the owner’s choice', async () => {
+    const { checking } = await makeAccounts();
+    for (const date of ['2026-02-01', '2026-02-08']) {
+      await addTransaction({ accountId: checking, amount: -9000n, date, merchantName: 'Carbone', description: 'CARBONE NEW YORK', primary: 'FOOD_AND_DRINK', detailed: 'FOOD_AND_DRINK_RESTAURANT' });
+    }
+    const imported = await addTransaction({ accountId: checking, amount: -18640n, date: '2025-11-03', description: 'CARBONE NEW YORK', primary: null, detailed: null });
+    await applyClassification();
+    expect(await slugOf(imported)).toBe('dining');
+
+    await setReimbursementSplit(imported, 6000n);
+    const [row] = await db.select({ source: transactions.categorySource }).from(transactions).where(eq(transactions.id, imported));
+    expect(row.source).toBe('split');
+
+    await applyClassification();
+    expect(await slugOf(imported)).toBe('dining');
+  });
+});

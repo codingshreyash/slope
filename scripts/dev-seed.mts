@@ -161,9 +161,9 @@ const cardByMonth = new Map<string, bigint>();
 /** A statement line the way a card network prints it: the name, then a store number. */
 const line = (merchant: string) => `${merchant.toUpperCase().replace(/[’']/g, ' ')} #${1000 + Math.floor(rand() * 8999)}`;
 
-function card(date: string, amount: bigint, merchant: string, description: string, primary: string, detailed: string | null = null) {
+function card(date: string, amount: bigint, merchant: string, description: string, primary: string, detailed: string | null = null, mayBeUnknown = true) {
   // Plaid files a share of real card transactions as OTHER: "we don't know".
-  const unknown = ['FOOD_AND_DRINK', 'GENERAL_MERCHANDISE'].includes(primary) && rand() < 0.12;
+  const unknown = mayBeUnknown && ['FOOD_AND_DRINK', 'GENERAL_MERCHANDISE'].includes(primary) && rand() < 0.12;
   txn('card', date, amount, merchant, description, unknown ? 'OTHER' : primary, unknown ? 'OTHER_OTHER' : detailed);
   cardByMonth.set(monthOf(date), (cardByMonth.get(monthOf(date)) ?? 0n) + amount);
 }
@@ -233,8 +233,9 @@ txn('checking', addDays(today, -9), -6000n, 'Zelle', 'Zelle payment to Jamie Che
 txn('checking', addDays(today, -8), 4500n, 'Zelle', 'Zelle payment from Jamie Chen WFCT0Q9', 'TRANSFER_IN', 'TRANSFER_IN_ACCOUNT_TRANSFER');
 
 // Dinners big enough that someone else probably ate too.
-card(addDays(today, -4), -18640n, 'Carbone', 'CARBONE NEW YORK', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT');
-card(addDays(today, -16), -14275n, 'Lilia', 'LILIA BROOKLYN', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT');
+// Never OTHER: these exist to show the split prompt, which needs Dining.
+card(addDays(today, -4), -18640n, 'Carbone', 'CARBONE NEW YORK', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT', false);
+card(addDays(today, -16), -14275n, 'Lilia', 'LILIA BROOKLYN', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT', false);
 
 /*
  * Two older months imported from a debit-card statement on checking: no merchant enrichment and
