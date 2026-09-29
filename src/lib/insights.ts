@@ -17,6 +17,7 @@ import { daysBetween, todayInTimeZone, type FinancialDate } from '@/lib/dates';
 import { env } from '@/lib/env';
 import { formatDay } from '@/lib/format';
 import { cashFlowTrajectory } from '@/lib/notifications/evaluate';
+import { listSplitCandidates } from '@/lib/categories/split-candidates';
 import type { CashFlowView } from '@/lib/cashflow/service';
 import type { SubscriptionView } from '@/lib/subscriptions/service';
 
@@ -121,6 +122,26 @@ export async function getInsights(opts: {
         href: '/subscriptions',
       });
     }
+  }
+
+  const toSplit = await listSplitCandidates(today);
+  if (toSplit.length === 1) {
+    const [meal] = toSplit;
+    insights.push({
+      key: `split:${meal.id}`,
+      tone: 'info',
+      title: `Split ${meal.name}, ${format({ minor: -meal.amount, currency: meal.currency }, { compactCents: true })}?`,
+      detail: `${formatDay(meal.date, today)}. If others owe you part, only your share counts as spending.`,
+      href: `/transactions/${meal.id}`,
+    });
+  } else if (toSplit.length > 1) {
+    insights.push({
+      key: 'split',
+      tone: 'info',
+      title: `${toSplit.length} meals over $100 to split?`,
+      detail: 'If others owe you part, only your share counts as spending.',
+      href: '/transactions?filter=split',
+    });
   }
 
   const [uncategorized] = await db

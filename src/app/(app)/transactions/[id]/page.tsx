@@ -1,3 +1,6 @@
+import { wantsSplitPrompt } from '@/lib/categories/split-prompt';
+import { env } from '@/lib/env';
+import { todayInTimeZone } from '@/lib/dates';
 import { BackLink } from '@/components/BackLink';
 import { notFound } from 'next/navigation';
 import { and, asc, desc, eq, ne } from 'drizzle-orm';
@@ -55,6 +58,39 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
    */
   const suggestedRule = txn.merchantName ?? guessRuleValue(txn.originalDescription);
 
+  const suggestSplit = wantsSplitPrompt(
+    {
+      categorySlug: category?.slug ?? null,
+      amount: txn.amount,
+      date: txn.date,
+      dismissed: txn.splitPromptDismissed,
+      alreadySplit: splits.length > 0,
+    },
+    todayInTimeZone(env().SLOPE_TZ),
+  );
+
+  const split = (txn.amount < 0n || splits.length > 0) && (
+      <ReimbursementSplit
+        transactionId={txn.id}
+        currency={txn.currency}
+        magnitude={toDecimalString({
+          minor: txn.amount < 0n ? -txn.amount : txn.amount,
+          currency: txn.currency,
+        })}
+        formatted={format({
+          minor: txn.amount < 0n ? -txn.amount : txn.amount,
+          currency: txn.currency,
+        })}
+        suggest={suggestSplit}
+        splits={splits.map((s) => ({
+          id: s.id,
+          amount: format({ minor: s.amount, currency: txn.currency }),
+          categoryName: s.categoryName,
+          categoryKind: s.categoryKind,
+        }))}
+      />
+      );
+
   const source: Record<string, string> = {
     manual: 'set by you',
     rule: 'by a rule',
@@ -94,6 +130,13 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
         </ListGroup>
       </div>
 
+      {/*
+        Only money out can have been partly someone else's. When the charge
+        looks shared, the question comes before the category, which is
+        already right; splitting is why the owner is here.
+      */}
+      {suggestSplit && split}
+
       <CategoryPicker
         transactionId={txn.id}
         currentSlug={category?.slug ?? 'uncategorized'}
@@ -102,27 +145,7 @@ export default async function TransactionPage({ params }: { params: Promise<{ id
         nextUncategorizedId={nextUncategorized?.id ?? null}
       />
 
-      {/* Only money out can have been partly someone else's. */}
-      {(txn.amount < 0n || splits.length > 0) && (
-      <ReimbursementSplit
-        transactionId={txn.id}
-        currency={txn.currency}
-        magnitude={toDecimalString({
-          minor: txn.amount < 0n ? -txn.amount : txn.amount,
-          currency: txn.currency,
-        })}
-        formatted={format({
-          minor: txn.amount < 0n ? -txn.amount : txn.amount,
-          currency: txn.currency,
-        })}
-        splits={splits.map((s) => ({
-          id: s.id,
-          amount: format({ minor: s.amount, currency: txn.currency }),
-          categoryName: s.categoryName,
-          categoryKind: s.categoryKind,
-        }))}
-      />
-      )}
+      {!suggestSplit && split}
 
       <form action={toggleExclusion} className="mt-8">
         <input type="hidden" name="transactionId" value={txn.id} />
