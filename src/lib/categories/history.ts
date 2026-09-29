@@ -1,0 +1,137 @@
+/**
+ * Categorizing from the owner's own history.
+ *
+ * Two sources leave transactions with no category at all: statement imports,
+ * which carry no bank category, and Plaid's OTHER, which covered about half of
+ * real transactions. Most of those are merchants the ledger has already seen
+ * placed with confidence — by the owner, a rule, or the bank on another day.
+ * The same merchant is filed the same way.
+ *
+ * What keeps this from becoming a guess:
+ *   - It fills gaps only. A bank category, a rule and the owner's own choice
+ *     all outrank it.
+ *   - It learns only from confident placements, never from its own output, so
+ *     one early mistake cannot compound across runs.
+ *   - It needs a clear majority for the merchant. The owner's own choice
+ *     counts for more than the bank's, a rule in between.
+ *   - Payment apps are skipped both ways: "Venmo" says nothing about what was
+ *     bought.
+ *
+ * Merchants are matched on two keys: the enriched merchant name, and the
+ * statement description up to its first store number. Plaid rows usually
+ * carry both, which is what lets an imported "TRADER JOE S #552 BROOKLYN NY"
+ * find "TRADER JOE S #0101 NEW YORK NY" from last year.
+ */
+
+import { isPaymentApp } from '@/lib/transfers/self';
+
+/** Card-processor and bank prefixes that say nothing about the merchant. */
+const PREFIXES: readonly RegExp[] = [
+  /^(visa\s+)?dda\s+(pur\s+)?(ap\s+)?\d*\s*/i,
+  /^purchase\s+authorized\s+on\s+\d{1,2}\/\d{1,2}\s+/i,
+  /^(pos|debit card|debit|card purchase|purchase|recurring payment|checkcard)\s+(\d{4}\s+)?/i,
+  /^(sq|tst|sp|py|dd|pp|paypal|pos|ic|bt|wpy)\s?\*\s*/i,
+];
+
+/**
+ * Words that describe the movement, not who received it. A line made only of
+ * these ("CHECK 1043", "ONLINE TRANSFER", "MOBILE DEPOSIT") names no merchant,
+ * and learning from one would file every cheque the way the first was filed.
+ */
+const GENERIC = new Set([
+  'check', 'cheque', 'deposit', 'mobile', 'withdrawal', 'transfer', 'online', 'payment',
+  'ach', 'atm', 'debit', 'credit', 'interest', 'fee', 'fees', 'charge', 'purchase', 'pos',
+  'recurring', 'autopay', 'bill', 'pay', 'to', 'from', 'the', 'and', 'of', 'ref', 'conf',
+  'wire', 'xfer', 'cash', 'refund', 'return', 'adjustment', 'reversal', 'dividend',
+]);
+
+function compact(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+/** The statement description reduced to its merchant: prefixes off, stop at the first number. */
+export function descriptionKey(description: string): string | null {
+  let text = description.trim();
+  for (let pass = 0; pass < 3; pass++) {
+    for (const prefix of PREFIXES) text = text.replace(prefix, '');
+  }
+  const words: string[] = [];
+  for (const token of text.split(/\s+/)) {
+    if (!token || /\d|#/.test(token)) break;
+    words.push(token);
+    if (words.length === 4) break;
+  }
+  if (words.every((w) => GENERIC.has(w.toLowerCase().replace(/[^a-z]/g, '')))) return null;
+  const key = compact(words.join(' '));
+  return key.length >= 4 ? key : null;
+}
+
+export function merchantKeys(merchantName: string | null, description: string): string[] {
+  const keys: string[] = [];
+  if (merchantName) {
+    const key = compact(merchantName);
+    if (key.length >= 3) keys.push(key);
+  }
+  const fromDescription = descriptionKey(description);
+  if (fromDescription && !keys.includes(fromDescription)) keys.push(fromDescription);
+  return keys;
+}
+
+export interface KnownTransaction {
+  merchantName: string | null;
+  description: string;
+  categorySlug: string;
+  /** Category kind; only spending and income are learned from. */
+  kind: string;
+  /** 'manual' | 'rule' | 'provider' — anything else is not learned from. */
+  source: string | null;
+}
+
+const WEIGHT: Record<string, number> = { manual: 3, rule: 2, provider: 1 };
+/** The winning category's share of the merchant's weight. */
+const MAJORITY = 0.8;
+/** Below this there is not enough to go on: two agreeing bank placements, or one of the owner's. */
+const MIN_WEIGHT = 2;
+
+/** Merchant key → the category that merchant is confidently filed under. */
+export function learnMerchantCategories(known: readonly KnownTransaction[]): Map<string, string> {
+  const tallies = new Map<string, Map<string, number>>();
+  for (const txn of known) {
+    const weight = txn.source ? WEIGHT[txn.source] : undefined;
+    if (!weight) continue;
+    if (txn.kind !== 'spending' && txn.kind !== 'income') continue;
+    if (isPaymentApp(txn.description, txn.merchantName)) continue;
+
+    for (const key of merchantKeys(txn.merchantName, txn.description)) {
+      const tally = tallies.get(key) ?? new Map<string, number>();
+      tally.set(txn.categorySlug, (tally.get(txn.categorySlug) ?? 0) + weight);
+      tallies.set(key, tally);
+    }
+  }
+
+  const learned = new Map<string, string>();
+  for (const [key, tally] of tallies) {
+    let total = 0;
+    let best: [string, number] = ['', 0];
+    for (const [slug, weight] of tally) {
+      total += weight;
+      if (weight > best[1] || (weight === best[1] && slug < best[0])) best = [slug, weight];
+    }
+    if (total >= MIN_WEIGHT && best[1] / total >= MAJORITY) learned.set(key, best[0]);
+  }
+  return learned;
+}
+
+/** The category this merchant is known by, if the history is clear about it. */
+export function recallCategory(
+  merchantName: string | null,
+  description: string,
+  learned: ReadonlyMap<string, string>,
+): string | null {
+  if (isPaymentApp(description, merchantName)) return null;
+  for (const key of merchantKeys(merchantName, description)) {
+    const slug = learned.get(key);
+    if (slug) return slug;
+  }
+  return null;
+}

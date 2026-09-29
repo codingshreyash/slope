@@ -454,3 +454,62 @@ describe('Zelle to yourself', () => {
     expect(await slugOf(id)).toBe('uncategorized');
   });
 });
+
+describe('categorizing from history', () => {
+  it('files an imported statement line the way the bank filed the same merchant', async () => {
+    const { checking } = await makeAccounts();
+    for (const date of ['2026-02-01', '2026-02-08']) {
+      await addTransaction({
+        accountId: checking,
+        amount: -4210n,
+        date,
+        merchantName: 'Trader Joe’s',
+        description: 'TRADER JOE S #0101 NEW YORK NY',
+        primary: 'FOOD_AND_DRINK',
+        detailed: 'FOOD_AND_DRINK_GROCERIES',
+      });
+    }
+    // A statement import: no merchant, no bank category.
+    const imported = await addTransaction({
+      accountId: checking,
+      amount: -3875n,
+      date: '2025-11-03',
+      description: 'TRADER JOE S #552 BROOKLYN NY',
+      primary: null,
+      detailed: null,
+    });
+
+    await applyClassification();
+    expect(await slugOf(imported)).toBe('groceries');
+
+    // Stable across runs: it is re-derived, never learned from itself.
+    await applyClassification();
+    expect(await slugOf(imported)).toBe('groceries');
+  });
+
+  it('follows the owner when they refile the merchant', async () => {
+    const { checking } = await makeAccounts();
+    const known = await addTransaction({
+      accountId: checking,
+      amount: -1500n,
+      merchantName: 'Corner Deli',
+      description: 'CORNER DELI 44',
+      primary: 'OTHER',
+      detailed: 'OTHER_OTHER',
+    });
+    const other = await addTransaction({
+      accountId: checking,
+      amount: -1800n,
+      merchantName: 'Corner Deli',
+      description: 'CORNER DELI 44',
+      primary: 'OTHER',
+      detailed: 'OTHER_OTHER',
+    });
+    await applyClassification();
+    expect(await slugOf(other)).toBe('uncategorized');
+
+    await setManualCategory(known, 'dining');
+    await applyClassification();
+    expect(await slugOf(other)).toBe('dining');
+  });
+});

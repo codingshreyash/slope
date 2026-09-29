@@ -16,7 +16,11 @@
 import { TRANSFER, UNCATEGORIZED, mapProviderCategory } from './taxonomy';
 import { isPaymentApp, isPaymentToSelf } from '@/lib/transfers/self';
 
-export type CategorySource = 'manual' | 'rule' | 'transfer' | 'provider';
+/**
+ * 'history' is set by applyClassification, not here: it needs the whole
+ * ledger (see history.ts).
+ */
+export type CategorySource = 'manual' | 'rule' | 'transfer' | 'provider' | 'history';
 
 export interface ClassifiableTransaction {
   merchantName: string | null;
@@ -135,6 +139,21 @@ export function classify(
     isPaymentApp(txn.originalDescription, txn.merchantName)
   ) {
     return { categorySlug: 'other_spending', source: 'provider' };
+  }
+
+  /*
+   * Cash taken out at an ATM leaves the accounts Slope can see and is spent
+   * as cash. Counting it as spending is the ordinary reading; leaving it out
+   * would make every cash-heavy month look frugal. An ATM fee is a fee.
+   */
+  if (
+    mapped === UNCATEGORIZED &&
+    txn.amount !== undefined &&
+    txn.amount < 0n &&
+    /\b(atm|cash withdrawal)\b/i.test(txn.originalDescription) &&
+    !/\bfee\b/i.test(txn.originalDescription)
+  ) {
+    return { categorySlug: 'cash', source: 'provider' };
   }
 
   return mapped === UNCATEGORIZED

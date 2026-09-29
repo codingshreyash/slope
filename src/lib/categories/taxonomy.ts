@@ -40,6 +40,8 @@ export const SYSTEM_CATEGORIES: readonly CategorySeed[] = [
   { slug: 'health', name: 'Health', kind: 'spending', sortOrder: 80 },
   { slug: 'loan_payments', name: 'Loan Payments', kind: 'spending', sortOrder: 90 },
   { slug: 'fees', name: 'Fees', kind: 'spending', sortOrder: 100 },
+  // ATM withdrawals: money leaving the accounts Slope can see, to be spent.
+  { slug: 'cash', name: 'Cash', kind: 'spending', sortOrder: 105 },
   { slug: 'other_spending', name: 'Other', kind: 'spending', sortOrder: 110 },
   { slug: 'income', name: 'Income', kind: 'income', sortOrder: 200 },
   { slug: 'transfer', name: 'Transfer', kind: 'transfer', sortOrder: 300 },

@@ -272,3 +272,29 @@ describe('payments to yourself', () => {
     expect(classify(zelle, [], 'dining', ['Alex Morgan']).categorySlug).toBe('dining');
   });
 });
+
+describe('cash', () => {
+  const atm = {
+    merchantName: null,
+    originalDescription: 'ATM WITHDRAWAL 0921 BLEECKER ST',
+    providerCategoryPrimary: 'TRANSFER_OUT',
+    providerCategoryDetailed: 'TRANSFER_OUT_WITHDRAWAL',
+    amount: -12000n,
+  };
+
+  it('taken from an ATM is spending, as cash', () => {
+    expect(classify(atm, []).categorySlug).toBe('cash');
+  });
+
+  it('is not what an ATM fee is', () => {
+    expect(classify({ ...atm, originalDescription: 'ATM FEE NON-NETWORK', amount: -300n }, []).categorySlug).toBe(
+      'uncategorized',
+    );
+  });
+
+  it('is not a deposit made at an ATM', () => {
+    expect(classify({ ...atm, originalDescription: 'ATM DEPOSIT 0921', amount: 50000n }, []).categorySlug).toBe(
+      'uncategorized',
+    );
+  });
+});

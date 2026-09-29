@@ -70,6 +70,9 @@ export async function setCategory(transactionId: string, categorySlug: string): 
   await requireUnlocked();
   if (!transactionId || !categorySlug) return;
   await setManualCategory(transactionId, categorySlug);
+  // Re-derive the rest, so other unknown charges from this merchant follow
+  // the owner's choice now rather than at the next sync.
+  await applyClassification();
   revalidatePath('/transactions');
   revalidatePath('/cash-flow');
   revalidatePath('/');

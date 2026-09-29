@@ -158,8 +158,13 @@ for (let d = payday; d <= today; d = addDays(d, 14)) paydays.add(d);
 
 // Card purchases by calendar month, so the autopay can settle each statement.
 const cardByMonth = new Map<string, bigint>();
+/** A statement line the way a card network prints it: the name, then a store number. */
+const line = (merchant: string) => `${merchant.toUpperCase().replace(/[’']/g, ' ')} #${1000 + Math.floor(rand() * 8999)}`;
+
 function card(date: string, amount: bigint, merchant: string, description: string, primary: string, detailed: string | null = null) {
-  txn('card', date, amount, merchant, description, primary, detailed);
+  // Plaid files a share of real card transactions as OTHER: "we don't know".
+  const unknown = ['FOOD_AND_DRINK', 'GENERAL_MERCHANDISE'].includes(primary) && rand() < 0.12;
+  txn('card', date, amount, merchant, description, unknown ? 'OTHER' : primary, unknown ? 'OTHER_OTHER' : detailed);
   cardByMonth.set(monthOf(date), (cardByMonth.get(monthOf(date)) ?? 0n) + amount);
 }
 
@@ -204,11 +209,11 @@ for (const d of days(cashStart, today)) {
 
   // Everyday spending.
   if (dow(d) === 0 || (dow(d) === 3 && rand() < 0.5)) {
-    card(d, -cents(38, 142), pick(GROCERY), 'GROCERY PURCHASE', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES');
+    { const m = pick(GROCERY); card(d, -cents(38, 142), m, line(m), 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_GROCERIES'); }
   }
-  if (rand() < 0.32) card(d, -cents(9, 68), pick(DINING), 'RESTAURANT', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT');
+  if (rand() < 0.32) { const m = pick(DINING); card(d, -cents(9, 68), m, line(m), 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT'); }
   if (rand() < 0.12) card(d, -cents(11, 34), 'Uber', 'UBER *TRIP', 'TRANSPORTATION', 'TRANSPORTATION_TAXIS_AND_RIDE_SHARES');
-  if (rand() < 0.08) card(d, -cents(14, 160), pick(SHOP), 'ONLINE PURCHASE', 'GENERAL_MERCHANDISE');
+  if (rand() < 0.08) { const m = pick(SHOP); card(d, -cents(14, 160), m, line(m), 'GENERAL_MERCHANDISE'); }
   if (dow(d) === 1 && rand() < 0.5) card(d, -290n, 'MTA', 'MTA*NYCT PAYGO', 'TRANSPORTATION', 'TRANSPORTATION_PUBLIC_TRANSIT');
 }
 
@@ -230,6 +235,20 @@ txn('checking', addDays(today, -8), 4500n, 'Zelle', 'Zelle payment from Jamie Ch
 // Dinners big enough that someone else probably ate too.
 card(addDays(today, -4), -18640n, 'Carbone', 'CARBONE NEW YORK', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT');
 card(addDays(today, -16), -14275n, 'Lilia', 'LILIA BROOKLYN', 'FOOD_AND_DRINK', 'FOOD_AND_DRINK_RESTAURANT');
+
+/*
+ * Two older months imported from a debit-card statement on checking: no merchant enrichment and
+ * no bank category, only the raw line — what a CSV import really provides.
+ * History-based categorization is what files these.
+ */
+const imported: Txn[] = [];
+for (const d of days(addDays(cashStart, -60), addDays(cashStart, -1))) {
+  const push = (merchant: string, amount: bigint) =>
+    imported.push({ id: `dev_csv_${++n}`, account: 'checking', merchant: null, description: `${line(merchant)} NEW YORK NY`, amount, date: d, pending: false, primary: null, detailed: null });
+  if (dow(d) === 0) push(pick(GROCERY), -cents(40, 130));
+  if (rand() < 0.3) push(pick(DINING), -cents(10, 60));
+  if (rand() < 0.06) push(pick(SHOP), -cents(15, 120));
+}
 
 const OPENING: Record<Txn['account'], bigint> = {
   checking: 684210n,
@@ -323,7 +342,7 @@ for (const def of ACCOUNTS) {
   accountIds.set(def.key, row.id);
 }
 
-const txnRows = txns.map((t) => ({
+const txnRows = [...txns, ...imported].map((t) => ({
   accountId: accountIds.get(t.account)!,
   providerTransactionId: t.id,
   merchantName: t.merchant,
@@ -334,6 +353,7 @@ const txnRows = txns.map((t) => ({
   pending: t.pending,
   providerCategoryPrimary: t.primary,
   providerCategoryDetailed: t.detailed,
+  source: t.id.startsWith('dev_csv_') ? 'csv' : 'plaid',
 }));
 for (let i = 0; i < txnRows.length; i += 500) {
   await db
