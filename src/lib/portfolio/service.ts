@@ -54,6 +54,13 @@ export interface PortfolioView {
   today: FinancialDate;
   range: RangeKey;
   totalValue: Money;
+  /**
+   * What the priced holdings add up to. Normally within pennies of
+   * totalValue; it drifts when the institution reprices securities and the
+   * account balance at different moments, and the allocation below is a
+   * breakdown of this figure rather than of the headline.
+   */
+  holdingsTotal: Money;
   accounts: PortfolioAccount[];
   holdings: HoldingRow[];
   allocation: { bucket: string; value: Money; fraction: number }[];
@@ -133,8 +140,33 @@ export async function getPortfolio(
         : null,
   }));
 
-  const values = holdings.map((h) => h.value).filter((v): v is Money => v !== null);
-  const totalValue = values.length > 0 ? sum(values, currency) : zero(currency);
+  /*
+   * The portfolio is worth what the institutions say the accounts are worth.
+   *
+   * Summing holdings instead gave a different answer: Home read $146,973.06
+   * and Portfolio read $147,959.93 for the same three accounts, because
+   * per-security prices and the account balance are refreshed at different
+   * moments. Two screens answering one question two ways is the failure this
+   * project exists to avoid, and the balance is the figure the institution
+   * stands behind — it is also what net worth already uses.
+   *
+   * Holdings keep their job, which is saying what the money is *in*.
+   */
+  const balanceByAccount = new Map<string, Money>();
+  for (const row of holdingRows) {
+    if (row.account.currentBalance === null || !row.account.currency) continue;
+    balanceByAccount.set(row.account.id, {
+      minor: row.account.currentBalance,
+      currency: row.account.currency,
+    });
+  }
+
+  const balances = [...balanceByAccount.values()];
+  const totalValue = balances.length > 0 ? sum(balances, currency) : zero(currency);
+
+  const holdingsValues = holdings.map((h) => h.value).filter((v): v is Money => v !== null);
+  const holdingsTotal =
+    holdingsValues.length > 0 ? sum(holdingsValues, currency) : zero(currency);
 
   // Allocation from the security type. Plaid does not say whether an equity is
   // domestic or international, so Slope does not claim to know either.
@@ -148,7 +180,9 @@ export async function getPortfolio(
     .map(([bucket, minor]) => ({
       bucket,
       value: { minor, currency } as Money,
-      fraction: totalValue.minor === 0n ? 0 : Number(minor) / Number(totalValue.minor),
+      // Of the priced holdings, not of the account balance — the two differ
+      // by whatever cash and pending activity the balance includes.
+      fraction: holdingsTotal.minor === 0n ? 0 : Number(minor) / Number(holdingsTotal.minor),
     }))
     .sort((a, b) => (b.value.minor > a.value.minor ? 1 : -1));
 
@@ -186,7 +220,11 @@ export async function getPortfolio(
    * would have shown anyway. Answering it under its own name left no button
    * highlighted.
    */
-  const ranges = selectableRanges(allValuations[0]?.date ?? null, today);
+  const ranges = selectableRanges(
+    allValuations[0]?.date ?? null,
+    today,
+    allValuations[allValuations.length - 1]?.date ?? null,
+  );
   const range: RangeKey = ranges.includes(requested) ? requested : 'ALL';
   const from = rangeStart(range, today) ?? '1970-01-01';
   const valuations = allValuations.filter((v) => v.date >= from);
@@ -315,7 +353,6 @@ export async function getPortfolio(
 
   const perAccount: PortfolioAccount[] = [...new Set(holdings.map((h) => h.accountId))].map((id) => {
     const accountHoldings = holdings.filter((h) => h.accountId === id);
-    const accountValues = accountHoldings.map((h) => h.value).filter((v): v is Money => v !== null);
     const accountFlows = flows.filter((f) => f.accountId === id && f.flowType !== 'internal');
     const dates = accountFlows.map((f) => f.date).sort();
 
@@ -323,7 +360,7 @@ export async function getPortfolio(
       id,
       name: accountHoldings[0].accountName,
       institutionName: accountHoldings[0].institutionName,
-      value: accountValues.length > 0 ? sum(accountValues, currency) : null,
+      value: balanceByAccount.get(id) ?? null,
       contributions: {
         minor: accountFlows
           .filter((f) => f.flowType === 'contribution')
@@ -345,6 +382,7 @@ export async function getPortfolio(
     today,
     range,
     totalValue,
+    holdingsTotal,
     accounts: perAccount,
     holdings,
     allocation,
