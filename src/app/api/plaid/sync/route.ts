@@ -20,9 +20,24 @@ export async function POST(request: Request) {
   if ('response' in guard) return guard.response;
 
   try {
-    const body = (await request.json().catch(() => ({}))) as { plaidItemId?: unknown };
+    const body = (await request.json().catch(() => ({}))) as {
+      plaidItemId?: unknown;
+      live?: unknown;
+    };
+
+    /*
+     * `live: false` asks the institutions for their cached balances, which
+     * come back in seconds rather than the better part of a minute. That is
+     * what opening the app uses: nobody is watching, and a figure a few hours
+     * old shown immediately beats a current one that arrives after the screen
+     * has already been read. Tapping Sync still fetches live, because then
+     * somebody is waiting for exactly that.
+     */
+    const live = body.live !== false;
+
     const { results, classification, snapshots } = await syncAndClassify(
       typeof body.plaidItemId === 'string' ? body.plaidItemId : undefined,
+      { live },
     );
 
     return NextResponse.json({ ok: true, results, classification, snapshots });
