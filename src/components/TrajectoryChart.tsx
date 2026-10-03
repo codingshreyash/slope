@@ -11,6 +11,8 @@ export interface ChartPoint {
 
 const WIDTH = 320;
 const PAD_Y = 8;
+/** A fill needs somewhere to land, and the line should not sit on the floor. */
+const PAD_BOTTOM = 10;
 
 const DAY_MS = 86_400_000;
 const dayIndex = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
@@ -29,6 +31,10 @@ const dayIndex = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / 
  *
  * The faint horizontal rule is the period's opening value, so whether the line
  * finished above or below where it started reads without any axis.
+ *
+ * A filled area under the line carries the shape at a glance; the line alone
+ * reads as a thin squiggle on a phone, and the fill is what makes a rise look
+ * like one from across the room.
  */
 export function TrajectoryChart({
   points,
@@ -56,10 +62,11 @@ export function TrajectoryChart({
     // A flat line sits in the middle rather than collapsing to an edge, and a
     // zero-height range must not divide by zero.
     const span = max - min;
+    const floor = HEIGHT - PAD_BOTTOM;
     const toY = (value: bigint) => {
       if (span === 0n) return HEIGHT / 2;
       const t = Number(value - min) / Number(span);
-      return HEIGHT - PAD_Y - t * (HEIGHT - PAD_Y * 2);
+      return floor - t * (floor - PAD_Y);
     };
 
     const first = points.length > 0 ? dayIndex(points[0].date) : 0;
@@ -77,7 +84,38 @@ export function TrajectoryChart({
       d += `${i === 0 || gap ? 'M' : 'L'}${coords[i].x.toFixed(2)},${coords[i].y.toFixed(2)} `;
     });
 
-    return { coords, path: d.trim(), baseline: coords[0]?.y ?? HEIGHT / 2 };
+    /*
+     * The fill closes each unbroken run down to the floor, not the whole
+     * series. Closing across a gap would shade days Slope has no figure for,
+     * which is the one thing the broken line exists to avoid.
+     */
+    let area = '';
+    let runStart: { x: number; y: number } | null = null;
+    points.forEach((p, i) => {
+      const gap = i > 0 && dayIndex(p.date) - dayIndex(points[i - 1].date) > 1;
+      const here = coords[i];
+      if (i === 0 || gap) {
+        if (runStart && i > 0) {
+          const prev = coords[i - 1];
+          area += `L${prev.x.toFixed(2)},${floor.toFixed(2)} L${runStart.x.toFixed(2)},${floor.toFixed(2)} Z `;
+        }
+        runStart = here;
+        area += `M${here.x.toFixed(2)},${here.y.toFixed(2)} `;
+      } else {
+        area += `L${here.x.toFixed(2)},${here.y.toFixed(2)} `;
+      }
+    });
+    if (runStart && coords.length > 1) {
+      const lastPoint = coords[coords.length - 1];
+      area += `L${lastPoint.x.toFixed(2)},${floor.toFixed(2)} L${(runStart as { x: number }).x.toFixed(2)},${floor.toFixed(2)} Z`;
+    }
+
+    return {
+      coords,
+      path: d.trim(),
+      area: area.trim(),
+      baseline: coords[0]?.y ?? HEIGHT / 2,
+    };
   }, [points, HEIGHT]);
 
   const handlePointer = useCallback(
@@ -165,6 +203,18 @@ export function TrajectoryChart({
       onPointerCancel={clear}
       onPointerLeave={clear}
     >
+      {points.length > 1 && (
+        <>
+          <defs>
+            <linearGradient id="trajectory-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--color-brand)" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="var(--color-brand)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={geometry.area} fill="url(#trajectory-fill)" stroke="none" />
+        </>
+      )}
+
       {points.length > 1 && (
         <line
           x1={0}
