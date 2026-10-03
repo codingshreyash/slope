@@ -169,11 +169,22 @@ export const RANGE_KEYS: readonly RangeKey[] = ['1M', '3M', '6M', 'YTD', '1Y', '
 export function selectableRanges(
   validFrom: FinancialDate | null,
   today: FinancialDate,
+  /**
+   * The newest day Slope actually holds. Without it a range can start after
+   * every observation and draw nothing at all — which is what happened when a
+   * sync lapsed: the data stopped on 2 September, the app offered 1M on
+   * 3 October, and pressing it produced an empty chart.
+   */
+  validTo: FinancialDate | null = null,
 ): RangeKey[] {
   return RANGE_KEYS.filter((key) => {
     if (key === 'ALL') return true;
     const start = rangeStart(key, today);
-    return start !== null && validFrom !== null && start > validFrom;
+    if (start === null || validFrom === null) return false;
+    // Must begin inside the history: after the first day so it is not ALL
+    // under another name, and before the last so it contains something.
+    if (start <= validFrom) return false;
+    return validTo === null || start < validTo;
   });
 }
 

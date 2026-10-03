@@ -49,7 +49,11 @@ export async function buildHero(
   const coversRange =
     firstPoint !== null && (requestedStart === null || firstPoint <= requestedStart);
 
-  const selectable = selectableRanges(series.validFrom, series.today);
+  const selectable = selectableRanges(
+    series.validFrom,
+    series.today,
+    series.points[series.points.length - 1]?.date ?? null,
+  );
 
   /*
    * When there is only one range, say when there will be more. A selector

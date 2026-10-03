@@ -299,3 +299,29 @@ describe('only ranges that change the picture are offered', () => {
     expect(selectableRanges(start, today)).toEqual(['ALL']);
   });
 });
+
+describe('a range must contain data, not merely begin after it', () => {
+  /*
+   * A sync lapsed: the newest observation was 2 September and the app was
+   * opened on 3 October. 1M starts 3 September — after the first day, so it
+   * passed the old test — but after the last one too, so it drew nothing.
+   */
+  it('drops a range that begins after the newest observation', () => {
+    // Data runs 8 Jun – 2 Sep, opened 3 Oct. 1M starts 3 Sep and holds
+    // nothing; 3M starts 4 Jul and holds most of it.
+    expect(selectableRanges('2026-06-08', '2026-10-03', '2026-09-02')).toEqual(['3M', 'ALL']);
+  });
+
+  it('keeps a range that straddles the data', () => {
+    expect(selectableRanges('2026-06-08', '2026-10-03', '2026-10-03')).toContain('1M');
+  });
+
+  it('is unchanged when the data runs to today', () => {
+    const upToDate = selectableRanges('2024-09-03', '2026-09-03', '2026-09-03');
+    expect(upToDate).toEqual(['1M', '3M', '6M', 'YTD', '1Y', 'ALL']);
+  });
+
+  it('still drops a range starting on the first observed day', () => {
+    expect(selectableRanges('2026-09-03', '2026-10-03', '2026-10-03')).toEqual(['ALL']);
+  });
+});
