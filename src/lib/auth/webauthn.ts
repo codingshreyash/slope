@@ -186,12 +186,34 @@ export async function beginAuthentication({ discoverable = false } = {}) {
         .from(webauthnCredentials)
         .where(eq(webauthnCredentials.rpId, env().SLOPE_RP_ID));
 
+  /*
+   * Offer the local authenticator only, when the credential has one.
+   *
+   * A passkey synced through iCloud records both `internal` and `hybrid`.
+   * Advertising hybrid tells iOS the key might be on some other device, so it
+   * asks which — a consent sheet with "More Options" standing between the tap
+   * and Face ID. Narrowing the hint to `internal` says the key is here, and
+   * the biometric is all that is left to do.
+   *
+   * It is only a hint, and it costs nothing if wrong: a device that turns out
+   * not to hold the key fails, and the retry asks for any passkey at all,
+   * hybrid included.
+   */
+  const allowCredentials = registered.map((credential) => {
+    const transports = (credential.transports ?? undefined) as
+      | AuthenticatorTransportFuture[]
+      | undefined;
+    return {
+      id: credential.id,
+      transports: transports?.includes('internal')
+        ? (['internal'] as AuthenticatorTransportFuture[])
+        : transports,
+    };
+  });
+
   const options = await generateAuthenticationOptions({
     rpID: env().SLOPE_RP_ID,
-    allowCredentials: registered.map((c) => ({
-      id: c.id,
-      transports: (c.transports ?? undefined) as AuthenticatorTransportFuture[] | undefined,
-    })),
+    allowCredentials,
     userVerification: 'required',
   });
   await storeChallenge(options.challenge, 'authentication');

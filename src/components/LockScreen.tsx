@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { SlopeMark } from './SlopeMark';
@@ -26,6 +26,7 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
   const [claimSecret, setClaimSecret] = useState('');
   /** Set after a failed unlock: retry letting the device offer any passkey. */
   const [fallback, setFallback] = useState(false);
+  const autoTried = useRef(false);
 
   /*
    * Turn a WebAuthn failure into something a person can act on.
@@ -74,7 +75,16 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
     return data as unknown;
   }
 
-  async function run() {
+  /*
+   * `auto` marks the attempt Slope made on its own, before being asked.
+   *
+   * Safari will not raise a passkey prompt without a user gesture, and
+   * launching from the home screen is not one — so this attempt is expected
+   * to fail there, and must fail silently. Telling someone "Face ID did not
+   * complete" about a prompt they never saw would be worse than the extra
+   * tap it is trying to save.
+   */
+  async function run({ auto = false }: { auto?: boolean } = {}) {
     setBusy(true);
     setError(null);
     try {
@@ -102,6 +112,11 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
       router.replace('/');
       router.refresh();
     } catch (e) {
+      if (auto) {
+        // The platform wants a gesture. Show the button and say nothing.
+        setBusy(false);
+        return;
+      }
       const { message, offerFallback } = explain(e);
       setError(message);
       /*
@@ -114,6 +129,23 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
       setBusy(false);
     }
   }
+
+  /*
+   * Try the biometric before being asked.
+   *
+   * Where the platform allows a prompt without a gesture this removes the
+   * Unlock tap entirely; where it does not — Safari, and so the iPhone — the
+   * attempt is refused instantly and the button appears as before, with no
+   * error shown for a prompt nobody saw. Costs one rejected call and saves a
+   * tap wherever it is permitted.
+   */
+  useEffect(() => {
+    if (mode !== 'unlock' || autoTried.current) return;
+    autoTried.current = true;
+    void run({ auto: true });
+    // run closes over state that does not change before this fires once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gutter">
@@ -149,7 +181,7 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
 
         <button
           type="button"
-          onClick={run}
+          onClick={() => void run()}
           disabled={busy}
           className="mt-4 w-full rounded-lg bg-brand px-4 py-3 text-body font-medium text-on-brand transition-opacity active:opacity-80 disabled:opacity-50"
         >
