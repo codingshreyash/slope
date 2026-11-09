@@ -33,6 +33,19 @@ export function BottomNav() {
             <li key={href} className="flex-1">
               <Link
                 href={href}
+                /*
+                 * The whole tab, not just its shell.
+                 *
+                 * Every screen is `force-dynamic`, and Next's default prefetch
+                 * for a dynamic route fetches only as far as the loading
+                 * boundary — so a swipe or a tap still waited on the server
+                 * for the figures. `prefetch` asks for the finished payload,
+                 * which is the only version of this that makes a tab change
+                 * instant. The four tabs are a fixed, tiny set and the bar is
+                 * always on screen, so this is four requests on open, not a
+                 * speculative crawl.
+                 */
+                prefetch
                 aria-current={active ? 'page' : undefined}
                 className={`flex h-14 flex-col items-center justify-center gap-1 transition-colors ${
                   active ? 'text-text' : 'text-text-muted active:text-text-secondary'

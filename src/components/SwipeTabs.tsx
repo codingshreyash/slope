@@ -32,6 +32,13 @@ import { prefersReducedMotion } from '@/lib/motion';
  * off-screen the way a carousel's neighbour does. Everything here is about
  * hiding that seam rather than pretending it is not there.
  *
+ * Having it *arrive* in time is the tab bar's job, not this component's: the
+ * bar prefetches all four tabs in full, which is what keeps a committed swipe
+ * from being followed by a wait. This file had its own `router.prefetch` for
+ * that and it did nothing — a default prefetch of a dynamic route stops at
+ * the loading boundary, and the client router then treats what it stored as
+ * stale on arrival. Measured, every tab change still cost a full round-trip.
+ *
  * A committed swipe **keeps going**. It used to snap the page back to centre
  * and then navigate, so the finger pulled the screen one way, the screen
  * sprang back, and some milliseconds later the content changed — three
@@ -83,16 +90,6 @@ export function SwipeTabs({ children }: { children: React.ReactNode }) {
 
   const index = TAB_HREFS.indexOf(pathname);
   const isTab = index !== -1;
-
-  // Adjacent tabs are fetched up front so a committed swipe is not followed by
-  // a wait; the gesture promises immediacy the network otherwise breaks.
-  useEffect(() => {
-    if (!isTab) return;
-    for (const offset of [-1, 1]) {
-      const href = TAB_HREFS[index + offset];
-      if (href) router.prefetch(href);
-    }
-  }, [router, index, isTab]);
 
   /*
    * The other half of a committed swipe: the tab that arrives slides in from

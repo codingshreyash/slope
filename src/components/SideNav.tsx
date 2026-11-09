@@ -49,7 +49,8 @@ export function SideNav() {
           const active = here(href);
           return (
             <li key={href}>
-              <Link href={href} aria-current={active ? 'page' : undefined} className={item(active)}>
+              {/* Full payload, for the same reason as the phone's tab bar. */}
+              <Link href={href} prefetch aria-current={active ? 'page' : undefined} className={item(active)}>
                 <span className={active ? 'text-text' : 'text-text-muted'}>
                   <Icon active={active} />
                 </span>

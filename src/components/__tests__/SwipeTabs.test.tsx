@@ -57,11 +57,6 @@ const offsetOf = (el: HTMLElement) => {
  * made it feel that way.
  */
 describe('SwipeTabs', () => {
-  it('prefetches the neighbouring tabs so a commit is not followed by a wait', () => {
-    render(<SwipeTabs>content</SwipeTabs>);
-    expect(routerMock.prefetch).toHaveBeenCalledWith('/cash-flow');
-  });
-
   it('does not jump by the distance spent deciding it was a swipe', () => {
     // Claimed at 12px; the page must start following from zero, not leap.
     const { container } = render(<SwipeTabs>content</SwipeTabs>);
