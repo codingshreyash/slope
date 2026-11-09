@@ -35,3 +35,9 @@ available. Not in a batch later, when all that survives is the diff.
   rest. Require every word of the name, never just a first name.
 - **Run `pnpm test`, not `vitest` directly, after a migration.** `pretest` migrates the
   test database; skipping it fails every DB test with a missing column.
+- **A prefetch of a dynamic route is not the page.** `force-dynamic` plus Next's
+  defaults — a partial prefetch that stops at the loading boundary, and
+  `staleTimes.dynamic: 0` — means the payload is fetched, stored and discarded
+  unread. The comment in SwipeTabs claimed the prefetch kept a swipe from
+  waiting; it never did. Prove a cache is used by counting server round-trips,
+  not by reading the call that was supposed to fill it.
