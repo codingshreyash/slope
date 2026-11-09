@@ -1,51 +1,157 @@
 @import "tailwindcss";
 
 /*
- * Slope design tokens (spec §20).
+ * Slope design tokens (redesign v2).
  *
- * Dark mode is the only mode. Color carries information, not decoration —
- * purple means trajectory, semantic colors mean direction worth noticing, and
- * everything else is greyscale hierarchy. Never write a raw hex in a component.
+ * Distilled from the 25 hand-off screens in `screens-html/`, which are the
+ * spec: where a value there and one in DESIGN.md disagreed, the file won.
+ *
+ * Dark mode is the only mode. Colour carries information, not decoration:
+ * accent means the line / the selected thing / the primary action, green means
+ * money in or a market gain, red means owed, amber means attention. Nothing
+ * else is coloured, and nothing here is a gradient. Never write a raw hex in a
+ * component.
  */
 @theme {
-  --color-bg: #0b0b0d;
-  --color-surface: #121216;
-  --color-card: #18181d;
-  --color-card-active: #202027;
-  --color-border: #29292f;
-
-  --color-text: #f4f4f5;
-  --color-text-secondary: #a1a1aa;
-  --color-text-muted: #71717a;
-
-  --color-brand: #7c6cf2;
-  /*
-   * Foreground for anything sitting ON a brand surface, so contrast is a
-   * token decision rather than a per-component guess.
-   *
-   * White on #7c6cf2 measures 3.98:1 — enough for large text, short of
-   * WCAG AA's 4.5:1 for body copy. Near-black would measure 4.92:1 and pass,
-   * but dark text on a mid-purple button reads as a mistake. White is the
-   * deliberate choice; switch this one token if AA on the primary button
-   * matters more than the convention.
+  /* --- Ground and surfaces ------------------------------------------------
+   * Pure black is the page. There is at most ONE raised surface per screen
+   * (Home's "Needs you", a warning block); `--color-surface` is it. Lists do
+   * not get one — rows are separated by hairlines, nothing more.
    */
+  --color-bg: #000000;
+  --color-sidebar: #0a0a0c;
+  --color-surface: #141416;
+  /* Selected tab, inputs, search, the tooltip chip. */
+  --color-control: #1c1c1e;
+  /* An off switch, an inert bar track, a disabled chevron. */
+  --color-inactive: #3a3a3c;
+
+  /* --- Lines --------------------------------------------------------------
+   * One hairline weight, 1px, at three strengths: the list divider, the softer
+   * divider used inside a raised surface, and the chrome edge under the tab
+   * bar / beside the sidebar. `--color-outline` is heavier and belongs to
+   * controls with a visible border, and to a chart's baseline.
+   */
+  --color-hairline: rgba(255, 255, 255, 0.1);
+  --color-hairline-soft: rgba(255, 255, 255, 0.07);
+  --color-edge: rgba(255, 255, 255, 0.08);
+  --color-outline: rgba(255, 255, 255, 0.14);
+  --color-outline-dashed: rgba(255, 255, 255, 0.22);
+
+  /* --- Text --------------------------------------------------------------- */
+  --color-text: #f5f5f7;
+  --color-text-secondary: #a1a1a6;
+  --color-text-muted: #6e6e73;
+  --color-text-disabled: #48484a;
+
+  /* --- Accent -------------------------------------------------------------
+   * The chart line, the selected state, the primary button, links.
+   */
+  --color-accent: #8b7cff;
+  --color-accent-hover: #a89cff;
+  --color-on-accent: #ffffff;
+  /*
+   * Lightness steps for a stacked composition bar, brightest first. The last
+   * step is deliberately grey, not a fifth purple: "everything else" is not a
+   * category and should not read as one.
+   */
+  --color-accent-60: rgba(139, 124, 255, 0.6);
+  --color-accent-55: rgba(139, 124, 255, 0.55);
+  --color-accent-40: rgba(139, 124, 255, 0.4);
+  --color-accent-35: rgba(139, 124, 255, 0.35);
+  --color-accent-30: rgba(139, 124, 255, 0.3);
+  --color-accent-tint: rgba(139, 124, 255, 0.14);
+
+  /* --- Semantic ----------------------------------------------------------- */
+  --color-positive: #32d74b;
+  --color-negative: #ff6b6b;
+  --color-warning: #ffb340;
+  /* Amber is bright enough that black, not white, is the readable foreground. */
+  --color-on-warning: #000000;
+  --color-warning-surface: rgba(255, 179, 64, 0.08);
+  --color-warning-border: rgba(255, 179, 64, 0.3);
+  --color-negative-border: rgba(255, 107, 107, 0.4);
+
+  /* --- Chart --------------------------------------------------------------
+   * Kept as tokens because these exact values appear in every chart in the
+   * hand-off and a chart drawn slightly differently from its neighbour is the
+   * tell that a design was approximated.
+   */
+  --color-chart-baseline: rgba(255, 255, 255, 0.14);
+  --color-chart-grid: rgba(255, 255, 255, 0.06);
+  --color-chart-grid-strong: rgba(255, 255, 255, 0.1);
+  /* The rule and dot that follow a hover or a scrub. */
+  --color-chart-cursor: rgba(255, 255, 255, 0.22);
+  /* The dotted bridge across days Slope has no figure for. */
+  --color-chart-gap: rgba(255, 255, 255, 0.3);
+  /* "What you put in", under an investment line. */
+  --color-chart-contribution: #6e6e73;
+
+  /* --- Compatibility aliases ---------------------------------------------
+   * The pre-redesign token names, remapped rather than deleted, so the whole
+   * app takes the new palette in one step and screens can then be restructured
+   * one at a time without a half-black, half-charcoal intermediate state.
+   * These go away as each screen is converted.
+   */
+  --color-card: #141416;
+  --color-card-active: #1c1c1e;
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-brand: #8b7cff;
   --color-on-brand: #ffffff;
 
-  --color-positive: #32d583;
-  --color-negative: #f97066;
-  --color-warning: #fdb022;
+  /* --- Type ---------------------------------------------------------------
+   * Inter. `cv11` is the single-storey "a" the hand-off sets alongside tabular
+   * figures; both are set on the body so a figure can never be rendered in
+   * proportional digits by omission.
+   */
+  --font-sans: var(--font-inter), Inter, -apple-system, system-ui, sans-serif;
 
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
-
-  /* Spec §20 type scale. */
-  --text-hero: clamp(2.5rem, 1.6rem + 2.4vw, 3.25rem); /* 40px on a phone, 52px on a desktop */
-  --text-hero--line-height: 1.05;
-  --text-metric: 1.625rem;  /* 26px — major metrics */
-  --text-metric--line-height: 1.15;
-  --text-body: 0.9375rem;   /* 15px */
+  --text-meta: 0.6875rem; /* 11 — tick labels, chart annotations */
+  --text-meta--line-height: 1.3;
+  --text-small: 0.75rem; /* 12 — table headers, fine print */
+  --text-small--line-height: 1.4;
+  --text-secondary: 0.8125rem; /* 13 — section headers, row detail */
+  --text-secondary--line-height: 1.45;
+  --text-compact: 0.875rem; /* 14 — laptop body and rows */
+  --text-compact--line-height: 1.45;
+  --text-body: 0.9375rem; /* 15 — phone body and rows */
   --text-body--line-height: 1.45;
-  --text-label: 0.6875rem;  /* 11px */
+  --text-row: 1.0625rem; /* 17 — More / Settings navigation rows */
+  --text-row--line-height: 1.35;
+  --text-title: 1.375rem; /* 22 — page title */
+  --text-title--line-height: 1.2;
+  --text-large: 1.75rem; /* 28 — large title, laptop column metric */
+  --text-large--line-height: 1.15;
+  --text-detail-hero: 2.125rem; /* 34 — laptop detail-pane figure */
+  --text-detail-hero--line-height: 1;
+  --text-hero: 2.5rem; /* 40 — phone hero */
+  --text-hero--line-height: 1.05;
+  --text-hero-lg: 2.75rem; /* 44 — laptop hero */
+  --text-hero-lg--line-height: 1;
+
+  /*
+   * Deprecated, kept only so unconverted screens keep their sizes while the
+   * restyle lands one screen at a time. `metric` becomes `large` (28) and
+   * `label` becomes `meta` (11); both disappear with the last screen.
+   */
+  --text-metric: 1.625rem;
+  --text-metric--line-height: 1.15;
+  --text-label: 0.6875rem;
   --text-label--line-height: 1.3;
+
+  /* --- Fixed chrome ------------------------------------------------------- */
+  --spacing-gutter: 1.25rem; /* 20px, the phone content gutter */
+  --spacing-tabbar: 5.25rem; /* 84px */
+  --spacing-sidebar: 13.75rem; /* 220px */
+
+  --radius-bar: 2px;
+  --radius-composition: 3px;
+  --radius-chip: 6px; /* tooltip chip, ledger row */
+  --radius-control: 7px; /* range tab, laptop chip */
+  --radius-button: 8px; /* button, input, phone chip */
+  --radius-field: 10px; /* tall input, search, primary button */
+  --radius-block: 12px; /* warning block, drop zone, outline button */
+  --radius-surface: 14px; /* the one raised surface */
 }
 
 @layer base {
@@ -62,18 +168,20 @@
     color: var(--color-text);
     font-family: var(--font-sans);
     font-size: var(--text-body);
+    /*
+     * Tabular figures everywhere, not only on marked numbers. A column of
+     * amounts that jitters because someone forgot a class is the kind of
+     * detail this design has no tolerance for.
+     */
+    font-feature-settings: "tnum" 1, "cv11" 1;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
 
-  /*
-   * Every financial value is tabular (spec §20). Applied by default so a
-   * number can never jitter between renders because someone forgot the class.
-   */
   .tnum,
   [data-money] {
     font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1, "cv05" 1;
+    font-feature-settings: "tnum" 1, "cv11" 1;
   }
 
   /* No blue tap flash, no accidental text selection on chrome. */
@@ -89,14 +197,9 @@
    * offered, and nothing replaced it — tabbing through the app showed nothing
    * at all. That mattered little when this was phone-only; a desktop layout
    * with a sidebar shipped, and keyboard became a first-class way in.
-   *
-   * :focus-visible rather than :focus, so a pressed button does not keep a
-   * ring a mouse user never asked for. The offset keeps the ring clear of the
-   * rounded surfaces most controls sit on, and the brand colour carries
-   * enough contrast against both --color-bg and --color-card.
    */
   :focus-visible {
-    outline: 2px solid var(--color-brand);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
     border-radius: 4px;
   }
@@ -108,7 +211,7 @@
   }
 
   ::selection {
-    background: color-mix(in oklab, var(--color-brand) 35%, transparent);
+    background: color-mix(in oklab, var(--color-accent) 35%, transparent);
   }
 }
 
@@ -134,6 +237,18 @@
 @utility gutter {
   padding-left: max(1.25rem, env(safe-area-inset-left));
   padding-right: max(1.25rem, env(safe-area-inset-right));
+}
+
+/*
+ * The projected remainder on an In/Out bar: spending that has not happened
+ * yet, drawn as a hatch so it cannot be mistaken for a recorded figure.
+ */
+@utility hatched {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(245, 245, 247, 0.45) 0 2px,
+    transparent 2px 5px
+  );
 }
 
 /* Loading skeletons fade in late, so a fast screen never flashes one. */
