@@ -14,9 +14,9 @@ change behaviour or architecture in ways that are your call, not mine; all five
 are now decided.
 
 Items are checked off as they land on `overnight/backlog`. Items 10 and 30 are
-deferred by the owner and were not attempted; items 6, 7, 8, 12 and 13 were
-deferred by the overnight run because the DB-backed suite that validates them
-could not be run reliably — see MORNING_REPORT.md.
+deferred by the owner. Items 6, 7, 8 and 13 were deferred overnight for want of
+a reliable test run and landed afterwards on a quiet machine; item 12 remains
+open. See MORNING_REPORT.md.
 
 ---
 
@@ -287,7 +287,7 @@ the value.
 
 ---
 
-### 13. The whole ledger is loaded into memory on several screens
+### 13. ✅ The whole ledger is loaded into memory on several screens
 `performance`
 
 **Why.** Twelve call sites select `.from(transactions)` without a bound, and

@@ -7,7 +7,7 @@
  */
 
 import 'server-only';
-import { min } from 'drizzle-orm';
+import { gte, min } from 'drizzle-orm';
 import { db } from '@/db';
 import { accountSnapshots, accounts, transactions } from '@/db/schema';
 import { env } from '@/lib/env';
@@ -103,9 +103,29 @@ export async function getNetWorthSeries(
 
   const accountRows = await db.select().from(accounts);
   const snapshots = await db.select().from(accountSnapshots);
+
+  /*
+   * Only the window being drawn.
+   *
+   * Every screen that shows a line used to transfer the whole ledger to build
+   * it — fine at the few hundred rows this was written for, less so at a few
+   * thousand and growing, and paid again on every render now that opening the
+   * app refreshes by itself.
+   *
+   * The bound is exact rather than cautious: deriveBalanceHistory walks
+   * backwards from today and subtracts each day's activity, so it reads only
+   * dates between the window's start and today. Nothing earlier can change a
+   * balance inside the window. ALL has no start, so it still loads everything,
+   * which is the honest cost of asking for everything.
+   *
+   * The aggregation itself stays where it was, in the pure functions below —
+   * this narrows which rows arrive, not who decides what they mean.
+   */
+  const windowStart = rangeStart(range, today);
   const txns = await db
     .select({ accountId: transactions.accountId, date: transactions.date, amount: transactions.amount })
-    .from(transactions);
+    .from(transactions)
+    .where(windowStart ? gte(transactions.date, windowStart) : undefined);
 
   /*
    * Push into the existing array rather than rebuilding it.
