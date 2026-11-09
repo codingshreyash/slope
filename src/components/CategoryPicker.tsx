@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { addRule, setCategory } from '@/app/(app)/transactions/actions';
@@ -39,6 +39,59 @@ export function CategoryPicker({
   const [match, setMatch] = useState(suggestedRule);
   const [ruleResult, setRuleResult] = useState<number | null>(null);
   const [pending, startTransition] = useTransition();
+  const chipRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  /** Which chip the keyboard is on. Not the same as which is chosen. */
+  const [focusedIndex, setFocusedIndex] = useState(() => {
+    const i = categories.findIndex((c) => c.slug === currentSlug);
+    return i === -1 ? 0 : i;
+  });
+
+  /**
+   * Arrows move focus; Space or Enter chooses. Manual selection, not
+   * select-on-move.
+   *
+   * Moving the selection with the arrow key is the more common radio pattern
+   * and it is wrong here: choosing writes to the server, so arrowing across
+   * twelve categories would be twelve writes, and `choose` refuses while one
+   * is in flight — so a second press would simply be swallowed. ARIA's
+   * authoring practices allow manual selection for exactly this reason, where
+   * selecting has a cost beyond moving.
+   */
+  const onGroupKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const last = categories.length - 1;
+    let next: number | null = null;
+
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        next = focusedIndex === last ? 0 : focusedIndex + 1;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        next = focusedIndex === 0 ? last : focusedIndex - 1;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = last;
+        break;
+      case ' ':
+      case 'Enter': {
+        const target = categories[focusedIndex];
+        if (!target) return;
+        event.preventDefault();
+        choose(target.slug);
+        return;
+      }
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    setFocusedIndex(next);
+    chipRefs.current[next]?.focus();
+  };
   const router = useRouter();
 
   const choose = (slug: string) => {
@@ -78,16 +131,36 @@ export function CategoryPicker({
   return (
     <section className="mt-8">
       <h2 className="mb-2 px-1 text-[13px] font-medium text-text-secondary">Category</h2>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Category">
-        {categories.map((category) => {
+      {/*
+        A radio group is one tab stop with arrows moving inside it. Every chip
+        was its own tab stop, so crossing a dozen categories took a dozen tabs
+        and the arrow keys did nothing — the roles said radiogroup while the
+        behaviour was a row of buttons.
+      */}
+      <div
+        className="flex flex-wrap gap-2"
+        role="radiogroup"
+        aria-label="Category"
+        onKeyDown={onGroupKeyDown}
+      >
+        {categories.map((category, i) => {
           const active = selected === category.slug;
           return (
             <button
               key={category.slug}
               type="button"
               role="radio"
+              ref={(el) => {
+                chipRefs.current[i] = el;
+              }}
+              // Roving: one tab stop, on wherever the keyboard last was, so
+              // Tab enters and leaves the group rather than walking through it.
+              tabIndex={i === focusedIndex ? 0 : -1}
               aria-checked={active}
-              onClick={() => choose(category.slug)}
+              onClick={() => {
+                setFocusedIndex(i);
+                choose(category.slug);
+              }}
               className={`h-9 rounded-full px-3.5 text-[14px] transition-colors ${
                 active ? 'bg-brand font-medium text-on-brand' : 'bg-card text-text-secondary active:bg-card-active'
               }`}

@@ -133,7 +133,7 @@ export async function evaluateNotifications(): Promise<{ created: number; suppre
       weekKey: isoWeekKey(today),
       netWorthChange,
       spent: spentThisWeek > 0n ? { minor: spentThisWeek, currency } : null,
-      // Portfolio return needs two valuations; Phase 5 declines below that.
+      // Portfolio return needs two valuations and declines below that.
       portfolioChangeFraction: null,
     }),
   ];
@@ -221,14 +221,6 @@ export async function listNotifications(limit = 50) {
 
 export async function markAllRead(): Promise<void> {
   await db.update(notifications).set({ readAt: new Date() }).where(isNull(notifications.readAt));
-}
-
-export async function unreadCount(): Promise<number> {
-  const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(notifications)
-    .where(isNull(notifications.readAt));
-  return row?.n ?? 0;
 }
 
 export { inArray };

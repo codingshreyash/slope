@@ -36,7 +36,14 @@ const PRICE_CHANGE_RECENT_DAYS = 45;
 const STALE_SYNC_HOURS = 36;
 
 export interface SyncStatus {
-  /** Most recent successful sync across connections. */
+  /**
+   * The OLDEST successful sync across connections, not the newest.
+   *
+   * Home renders this as "Updated 2h ago", a statement about the figures on
+   * the page — and the page is only as current as its stalest input. Taking
+   * the newest meant four institutions, three of them days behind, still read
+   * as updated just now. Null when nothing has ever synced.
+   */
   lastSynced: Date | null;
   connections: number;
   /** Connections that cannot currently update. */
@@ -46,13 +53,16 @@ export interface SyncStatus {
 export async function getSyncStatus(): Promise<SyncStatus> {
   const [row] = await db
     .select({
-      last: sql<Date | null>`max(${plaidItems.lastSuccessfulSync})`,
+      last: sql<Date | null>`min(${plaidItems.lastSuccessfulSync})`,
+      neverSynced: sql<number>`count(*) filter (where ${plaidItems.lastSuccessfulSync} is null)::int`,
       n: sql<number>`count(*)::int`,
       unhealthy: sql<number>`count(*) filter (where ${plaidItems.status} <> 'active')::int`,
     })
     .from(plaidItems);
   return {
-    lastSynced: row?.last ? new Date(row.last) : null,
+    // A connection that has never synced makes "updated" untrue of the page,
+    // whatever the others report. min() ignores nulls, so it is checked here.
+    lastSynced: row?.last && !row.neverSynced ? new Date(row.last) : null,
     connections: row?.n ?? 0,
     unhealthy: row?.unhealthy ?? 0,
   };

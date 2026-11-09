@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { format } from '@/lib/money';
+import { prefersReducedMotion } from '@/lib/motion';
 
 export interface ChartPoint {
   date: string;
@@ -35,6 +36,12 @@ const dayIndex = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / 
  * A filled area under the line carries the shape at a glance; the line alone
  * reads as a thin squiggle on a phone, and the fill is what makes a rise look
  * like one from across the room.
+ *
+ * It is reachable from the keyboard. With no axis and no tick label, pointer
+ * scrubbing was the only way to read any value at all, so without this the
+ * chart conveyed nothing whatsoever to someone not using a mouse — not even
+ * its endpoints. Arrow keys step a day, Home and End jump to the ends, Escape
+ * lets go.
  */
 export function TrajectoryChart({
   points,
@@ -148,17 +155,61 @@ export function TrajectoryChart({
     onScrub?.(null);
   }, [onScrub]);
 
+  /** Move the read-out to a specific day, clamped to the series. */
+  const inspect = useCallback(
+    (index: number) => {
+      const clamped = Math.min(Math.max(index, 0), points.length - 1);
+      setActiveIndex(clamped);
+      onScrub?.(points[clamped] ?? null);
+    },
+    [points, onScrub],
+  );
+
+  const onKeyDown = useCallback(
+    (event: React.KeyboardEvent<SVGSVGElement>) => {
+      // Reading starts at the latest day, which is what the headline shows.
+      const from = activeIndex ?? points.length - 1;
+      switch (event.key) {
+        case 'ArrowLeft':
+          inspect(from - 1);
+          break;
+        case 'ArrowRight':
+          inspect(from + 1);
+          break;
+        case 'Home':
+          inspect(0);
+          break;
+        case 'End':
+          inspect(points.length - 1);
+          break;
+        case 'Escape':
+          clear();
+          return;
+        default:
+          return;
+      }
+      // Arrows would otherwise scroll the page out from under the chart.
+      event.preventDefault();
+    },
+    [activeIndex, points.length, inspect, clear],
+  );
+
   if (points.length === 0) return null;
 
   const active = activeIndex === null ? null : geometry.coords[activeIndex];
   const end = geometry.coords[geometry.coords.length - 1];
 
+  /*
+   * The read-out dot slides as the scrub moves. Honoured here rather than
+   * left to the stylesheet because the position is set inline, and the global
+   * reduced-motion rule only reaches CSS transitions it can see.
+   */
   const dot = (c: { x: number; y: number }, emphasis: boolean) => (
     <span
       aria-hidden
       className={`pointer-events-none absolute rounded-full bg-brand ${
         emphasis ? 'size-2.5 ring-2 ring-bg' : 'size-1.5'
-      }`}
+      } ${prefersReducedMotion() ? '' : 'transition-[left,top] duration-75'}`}
       style={{
         left: `${(c.x / WIDTH) * 100}%`,
         top: `${(c.y / HEIGHT) * 100}%`,
@@ -175,10 +226,16 @@ export function TrajectoryChart({
       preserveAspectRatio="none"
       className="block h-28 w-full md:h-44 cursor-crosshair touch-pan-y select-none overflow-visible"
       role="img"
-      aria-label={`${label}, ${points.length} days, ending at ${format({
+      tabIndex={0}
+      aria-label={`${label}, ${points.length} days, from ${format({
+        minor: BigInt(points[0].value),
+        currency,
+      })} on ${points[0].date} to ${format({
         minor: BigInt(points[points.length - 1].value),
         currency,
-      })}`}
+      })} on ${points[points.length - 1].date}. Use arrow keys to read a day.`}
+      onKeyDown={onKeyDown}
+      onBlur={clear}
       onPointerDown={(e) => {
         /*
          * Pointer capture keeps the scrub alive when the finger slides off the

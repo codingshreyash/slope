@@ -37,7 +37,7 @@ const schema = z.object({
   SLOPE_RP_ID: z.string().min(1),
   SLOPE_RP_NAME: z.string().min(1).default('Slope'),
 
-  // Phase 1. Optional until Plaid is wired so Phase 0 can boot without them.
+  // Optional, so the app boots before Plaid is wired up.
   PLAID_CLIENT_ID: z.string().optional(),
   PLAID_SECRET: z.string().optional(),
   PLAID_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
@@ -64,7 +64,7 @@ const schema = z.object({
     .optional(),
 
   /*
-   * Web Push (Phase 8). Optional: without them Slope still records
+   * Web Push. Optional: without them Slope still records
    * notifications and shows them in the app, it just cannot deliver one to a
    * device. Generate with `pnpm push:keys`.
    */

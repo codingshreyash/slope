@@ -7,13 +7,13 @@
  */
 
 import 'server-only';
-import { eq, min, sql } from 'drizzle-orm';
+import { gte, min } from 'drizzle-orm';
 import { db } from '@/db';
 import { accountSnapshots, accounts, transactions } from '@/db/schema';
 import { env } from '@/lib/env';
-import { todayInTimeZone, type FinancialDate } from '@/lib/dates';
+import { todayInTimeZone } from '@/lib/dates';
 import { computeNetWorth, roleOf, type NetWorth } from './compute';
-import { canDeriveHistory, deriveBalanceHistory, netWorthWindow, type NetWorthWindow } from './history';
+import { canDeriveHistory, deriveBalanceHistory } from './history';
 import {
   netWorthSeries,
   rangeStart,
@@ -73,24 +73,6 @@ export async function getNetWorth(): Promise<NetWorth> {
   return computeNetWorth(rows);
 }
 
-/** How far back net worth can honestly be charted, and what limits it. */
-export async function getNetWorthWindow(): Promise<NetWorthWindow> {
-  const rows = await db
-    .select({
-      accountId: accounts.id,
-      name: accounts.name,
-      type: accounts.type,
-      earliestTransactionDate: sql<FinancialDate | null>`min(${transactions.date})`,
-      earliestObservedDate: sql<FinancialDate | null>`min(${accountSnapshots.date})`,
-    })
-    .from(accounts)
-    .leftJoin(transactions, eq(transactions.accountId, accounts.id))
-    .leftJoin(accountSnapshots, eq(accountSnapshots.accountId, accounts.id))
-    .groupBy(accounts.id, accounts.name, accounts.type);
-
-  return netWorthWindow(rows);
-}
-
 /**
  * Assemble every account's balance history, then reduce it to a net-worth
  * series over the requested range.
@@ -121,9 +103,29 @@ export async function getNetWorthSeries(
 
   const accountRows = await db.select().from(accounts);
   const snapshots = await db.select().from(accountSnapshots);
+
+  /*
+   * Only the window being drawn.
+   *
+   * Every screen that shows a line used to transfer the whole ledger to build
+   * it — fine at the few hundred rows this was written for, less so at a few
+   * thousand and growing, and paid again on every render now that opening the
+   * app refreshes by itself.
+   *
+   * The bound is exact rather than cautious: deriveBalanceHistory walks
+   * backwards from today and subtracts each day's activity, so it reads only
+   * dates between the window's start and today. Nothing earlier can change a
+   * balance inside the window. ALL has no start, so it still loads everything,
+   * which is the honest cost of asking for everything.
+   *
+   * The aggregation itself stays where it was, in the pure functions below —
+   * this narrows which rows arrive, not who decides what they mean.
+   */
+  const windowStart = rangeStart(range, today);
   const txns = await db
     .select({ accountId: transactions.accountId, date: transactions.date, amount: transactions.amount })
-    .from(transactions);
+    .from(transactions)
+    .where(windowStart ? gte(transactions.date, windowStart) : undefined);
 
   /*
    * Push into the existing array rather than rebuilding it.

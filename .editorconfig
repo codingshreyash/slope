@@ -1,0 +1,15 @@
+# Formatting is enforced by eslint; this covers what eslint does not see —
+# stray editors, .sql migrations, yaml and markdown.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+# Markdown gives meaning to trailing spaces.
+trim_trailing_whitespace = false

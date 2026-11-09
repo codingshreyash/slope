@@ -20,6 +20,9 @@ import { and, count, eq, inArray, isNotNull, isNull, notInArray, or } from 'driz
 import { db } from '@/db';
 import { categories, categorizationRules, transactionSplits, transactions, users } from '@/db/schema';
 import { classify, type Rule } from './classify';
+
+/** Postgres takes 65535 parameters; this leaves room and keeps plans small. */
+const UPDATE_CHUNK = 1_000;
 import { UNCATEGORIZED, kindOf } from './taxonomy';
 import { learnMerchantCategories, recallCategory } from './history';
 import { reimbursementSplit } from './splits';
@@ -136,29 +139,60 @@ export async function applyClassification(): Promise<ClassificationSummary> {
     if (recalled) results[i] = { categorySlug: recalled, source: 'history' };
   }
 
+  /*
+   * Group the changes, then write one statement per distinct outcome.
+   *
+   * This issued an UPDATE per changed row. Steady state that is nearly free,
+   * because only rows whose category actually moved are written — but the run
+   * after a rule is added moves thousands, and it runs inside every sync,
+   * including the one that fires when the app is opened. A ledger of a few
+   * thousand rows collapses to a handful of statements, because a
+   * classification pass only ever produces as many distinct (category, source)
+   * pairs as there are categories.
+   */
+  const changed = new Map<string, { categoryId: string; source: string; ids: string[] }>();
+
   for (const [i, row] of rows.entries()) {
     const result = results[i];
     const categoryId = slugToId.get(result.categorySlug);
     if (!categoryId) continue;
 
     if (row.categoryId !== categoryId || row.categorySource !== result.source) {
-      /*
-       * The rows were read at the start of this run. If the owner categorized
-       * or split one since (another tab, a tap during a sync), their choice
-       * stands: a derived result never overwrites a pinned row.
-       */
-      const pinnedSince =
-        result.source === 'manual' || result.source === 'split'
-          ? undefined
-          : or(isNull(transactions.categorySource), notInArray(transactions.categorySource, ['manual', 'split']));
-      await db
-        .update(transactions)
-        .set({ categoryId, categorySource: result.source })
-        .where(pinnedSince ? and(eq(transactions.id, row.id), pinnedSince) : eq(transactions.id, row.id));
+      const key = `${categoryId}:${result.source}`;
+      const bucket = changed.get(key);
+      if (bucket) bucket.ids.push(row.id);
+      else changed.set(key, { categoryId, source: result.source, ids: [row.id] });
     }
 
     summary.categorized += 1;
     if (result.source === 'rule') summary.byRule += 1;
+  }
+
+  for (const { categoryId, source, ids } of changed.values()) {
+    /*
+     * The rows were read at the start of this run. If the owner categorized
+     * or split one since (another tab, a tap during a sync), their choice
+     * stands: a derived result never overwrites a pinned row. The guard is
+     * part of the WHERE rather than a re-read, so it still holds for every id
+     * in the batch.
+     */
+    const pinnedSince =
+      source === 'manual' || source === 'split'
+        ? undefined
+        : or(isNull(transactions.categorySource), notInArray(transactions.categorySource, ['manual', 'split']));
+
+    // Chunked so a very long id list cannot outgrow the parameter limit.
+    for (let i = 0; i < ids.length; i += UPDATE_CHUNK) {
+      const slice = ids.slice(i, i + UPDATE_CHUNK);
+      await db
+        .update(transactions)
+        .set({ categoryId, categorySource: source })
+        .where(
+          pinnedSince
+            ? and(inArray(transactions.id, slice), pinnedSince)
+            : inArray(transactions.id, slice),
+        );
+    }
   }
 
   summary.transferPairs = await applyTransferMatching(slugToId);

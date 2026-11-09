@@ -33,7 +33,7 @@ export async function resetDatabase(): Promise<void> {
    * Every application table, deliberately. Adding a table to the schema and
    * forgetting it here leaks rows between tests, and the resulting failures
    * look like bugs in the code under test rather than in the harness — which
-   * is exactly what happened when the Phase 2 tables were first added.
+   * is exactly what happened when the financial tables were first added.
    */
   await sql`TRUNCATE TABLE
     sessions, webauthn_challenges, webauthn_credentials, users,

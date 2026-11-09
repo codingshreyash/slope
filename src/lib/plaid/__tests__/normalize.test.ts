@@ -95,7 +95,7 @@ describe('currency', () => {
 describe('accounts', () => {
   it('keeps the institution’s own sign for balances', () => {
     // A credit-card balance is a positive amount owed. Turning it into a
-    // negative asset is Phase 2's decision, made in one visible place.
+    // negative asset is net worth's decision, made in one visible place.
     const card = normalizeAccount(
       account({
         type: 'credit',

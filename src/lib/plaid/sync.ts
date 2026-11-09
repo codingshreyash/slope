@@ -1,7 +1,7 @@
 /**
  * Item linking and synchronization.
  *
- * The whole of Phase 1's correctness lives in one property: running sync twice
+ * The whole of this module's correctness lives in one property: running sync twice
  * must leave the database identical to running it once. Every write here is an
  * upsert keyed on a provider identifier, and the transaction cursor is only
  * advanced after the page it describes has been committed.
@@ -44,8 +44,21 @@ import { openAccessToken, sealAccessToken } from './token';
 import { applyClassification, type ClassificationSummary } from '@/lib/categories/apply';
 import { recordObservedSnapshots } from '@/lib/networth/service';
 import { detectSubscriptions, type DetectionSummary } from '@/lib/subscriptions/service';
+import { LOCK_SYNC, withAdvisoryLock } from '@/lib/db/lock';
 
 export { openAccessToken, sealAccessToken };
+
+/**
+ * How many institutions to sync at once.
+ *
+ * Each is mostly network wait, so this is about not overwhelming the database
+ * pool with concurrent writers rather than about CPU. Four covers the common
+ * case in one round.
+ */
+const SYNC_CONCURRENCY = 4;
+
+/** Rows per statement. Postgres takes 65535 parameters; each row uses eleven. */
+const WRITE_CHUNK = 500;
 
 export interface SyncResult {
   itemId: string;
@@ -123,23 +136,47 @@ export async function linkItem(publicToken: string): Promise<{ plaidItemId: stri
  * after saying "always categorize this as Dining". At personal scale that is a
  * few hundred rows and costs nothing.
  */
-export async function syncAndClassify(
-  plaidItemId?: string,
-  { live = true }: { live?: boolean } = {},
-): Promise<{
+export interface SyncOutcome {
   results: SyncResult[];
   classification: ClassificationSummary;
   snapshots: number;
   subscriptions: DetectionSummary;
-}> {
-  const results = plaidItemId
-    ? [await syncItemById(plaidItemId, { live })]
-    : await syncAllItems({ live });
-  const snapshots = await recordObservedSnapshots();
-  const classification = await applyClassification();
-  // After classification, so category-based eligibility uses fresh categories.
-  const subs = await detectSubscriptions();
-  return { results, classification, snapshots, subscriptions: subs };
+}
+
+/**
+ * Raised when a sync is already running. The caller decides whether that is
+ * worth telling anyone about: a person who pressed Sync should hear it, the
+ * refresh on app open should not.
+ */
+export class SyncBusyError extends Error {
+  constructor() {
+    super('A sync is already running.');
+    this.name = 'SyncBusyError';
+  }
+}
+
+export async function syncAndClassify(
+  plaidItemId?: string,
+  { live = true }: { live?: boolean } = {},
+): Promise<SyncOutcome> {
+  /*
+   * One sync at a time, enforced by the database rather than by this process.
+   * See lib/db/lock.ts for what two concurrent runs do to the transaction
+   * cursor.
+   */
+  const outcome = await withAdvisoryLock(LOCK_SYNC, async () => {
+    const results = plaidItemId
+      ? [await syncItemById(plaidItemId, { live })]
+      : await syncAllItems({ live });
+    const snapshots = await recordObservedSnapshots();
+    const classification = await applyClassification();
+    // After classification, so category-based eligibility uses fresh categories.
+    const subs = await detectSubscriptions();
+    return { results, classification, snapshots, subscriptions: subs };
+  });
+
+  if (!outcome.ran) throw new SyncBusyError();
+  return outcome.result;
 }
 
 /**
@@ -152,34 +189,64 @@ export async function syncAndClassify(
  */
 export async function syncAllItems({ live = true } = {}): Promise<SyncResult[]> {
   const items = await db.select().from(plaidItems);
-  const results: SyncResult[] = [];
 
-  for (const item of items) {
-    try {
-      results.push(await syncItem(item, { live }));
-    } catch (error) {
-      const [institution] = await db
-        .select()
-        .from(institutions)
-        .where(eq(institutions.id, item.institutionId))
-        .limit(1);
+  /*
+   * Institutions are synced together, not one after another.
+   *
+   * Each one is mostly waiting on a different company's servers, and serially
+   * that wait is the whole runtime: four institutions at around seven seconds
+   * each used most of the daily job's budget, which is why the cron was moved
+   * to cached balances rather than made faster. Now the slowest institution
+   * sets the pace instead of the sum of all of them.
+   *
+   * Bounded rather than unbounded: the database pool is small — one connection
+   * in production — and every item writes as it goes, so letting twenty
+   * institutions start at once would queue them on the pool instead of the
+   * network and lose the point.
+   */
+  const results: SyncResult[] = new Array(items.length);
+  let next = 0;
 
-      results.push({
-        itemId: item.id,
-        institutionName: institution?.name ?? 'Unknown institution',
-        accountsSynced: 0,
-        transactionsAdded: 0,
-        transactionsUpdated: 0,
-        transactionsRemoved: 0,
-        holdingsSynced: 0,
-        cashFlowsSynced: 0,
-        skipped: [],
-        warnings: [],
-        failed: describeFailure(error),
-      });
+  const worker = async () => {
+    for (;;) {
+      const index = next++;
+      const item = items[index];
+      if (!item) return;
+
+      try {
+        results[index] = await syncItem(item, { live });
+      } catch (error) {
+        // One institution having a bad day must not blind the owner to the
+        // rest, which is the same promise the serial version made.
+        const [institution] = await db
+          .select()
+          .from(institutions)
+          .where(eq(institutions.id, item.institutionId))
+          .limit(1);
+
+        results[index] = {
+          itemId: item.id,
+          institutionName: institution?.name ?? 'Unknown institution',
+          accountsSynced: 0,
+          transactionsAdded: 0,
+          transactionsUpdated: 0,
+          transactionsRemoved: 0,
+          holdingsSynced: 0,
+          cashFlowsSynced: 0,
+          skipped: [],
+          warnings: [],
+          failed: describeFailure(error),
+        };
+      }
     }
-  }
+  };
 
+  await Promise.all(
+    Array.from({ length: Math.min(SYNC_CONCURRENCY, items.length) }, worker),
+  );
+
+  // Order follows the item list, not completion, so the result reads the same
+  // way twice regardless of which institution happened to answer first.
   return results;
 }
 
@@ -302,12 +369,21 @@ export async function syncItem(
     }
   }
 
+  /*
+   * `lastSuccessfulSync` means every product that was attempted came back, not
+   * merely that the call returned. Home reads this to say "Updated just now",
+   * and an institution whose transactions failed while its balances succeeded
+   * used to report as fully current — the one case the freshness line exists
+   * to catch. A product the institution does not offer is absence, not
+   * failure, so `skipped` does not count against it.
+   */
+  const partial = result.warnings.length > 0;
   await db
     .update(plaidItems)
     .set({
       status: 'active',
       errorCode: null,
-      lastSuccessfulSync: new Date(),
+      ...(partial ? {} : { lastSuccessfulSync: new Date() }),
       updatedAt: new Date(),
     })
     .where(eq(plaidItems.id, item.id));
@@ -389,58 +465,84 @@ async function syncItemTransactions(
       throw error;
     }
 
+    /*
+     * A page is written in one statement rather than one per transaction.
+     *
+     * A first sync pulling two years is thousands of sequential round trips
+     * otherwise, and each is a full network turn to the database for a row
+     * that was already in hand. `xmax = 0` still distinguishes an insert from
+     * an update, per row, inside the batch — which is what keeps the
+     * added/updated counts meaningful rather than approximate.
+     */
+    const rows = [];
+    const supersededPendingIds: string[] = [];
+
     for (const txn of [...page.added, ...page.modified]) {
       const accountId = byProviderId.get(txn.account_id);
       if (!accountId) continue; // Belongs to an account this Item no longer exposes.
 
       const normalized = normalizeTransaction(txn);
-
-      // A posted transaction supersedes the pending one it came from. Plaid
-      // also reports the pending id under `removed`, but relying on both means
-      // a missed removal notice cannot produce a double charge.
       if (normalized.providerPendingTransactionId) {
-        await db
-          .delete(transactions)
-          .where(
-            eq(transactions.providerTransactionId, normalized.providerPendingTransactionId),
-          );
+        supersededPendingIds.push(normalized.providerPendingTransactionId);
       }
 
-      const inserted = await db
+      rows.push({
+        accountId,
+        providerTransactionId: normalized.providerTransactionId,
+        providerPendingTransactionId: normalized.providerPendingTransactionId,
+        merchantName: normalized.merchantName,
+        originalDescription: normalized.originalDescription,
+        amount: normalized.amount,
+        currency: normalized.currency,
+        date: normalized.date,
+        pending: normalized.pending,
+        providerCategoryPrimary: normalized.providerCategoryPrimary,
+        providerCategoryDetailed: normalized.providerCategoryDetailed,
+      });
+    }
+
+    /*
+     * A posted transaction supersedes the pending one it came from. Plaid
+     * also reports the pending id under `removed`, but relying on both means
+     * a missed removal notice cannot produce a double charge. Done before the
+     * upsert, as it was per-row, so the posted row never coexists with its
+     * pending twin.
+     */
+    for (let i = 0; i < supersededPendingIds.length; i += WRITE_CHUNK) {
+      await db
+        .delete(transactions)
+        .where(
+          inArray(transactions.providerTransactionId, supersededPendingIds.slice(i, i + WRITE_CHUNK)),
+        );
+    }
+
+    for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
+      const chunk = rows.slice(i, i + WRITE_CHUNK);
+      const written = await db
         .insert(transactions)
-        .values({
-          accountId,
-          providerTransactionId: normalized.providerTransactionId,
-          providerPendingTransactionId: normalized.providerPendingTransactionId,
-          merchantName: normalized.merchantName,
-          originalDescription: normalized.originalDescription,
-          amount: normalized.amount,
-          currency: normalized.currency,
-          date: normalized.date,
-          pending: normalized.pending,
-          providerCategoryPrimary: normalized.providerCategoryPrimary,
-          providerCategoryDetailed: normalized.providerCategoryDetailed,
-        })
+        .values(chunk)
         .onConflictDoUpdate({
           target: transactions.providerTransactionId,
           set: {
-            accountId,
-            providerPendingTransactionId: normalized.providerPendingTransactionId,
-            merchantName: normalized.merchantName,
-            originalDescription: normalized.originalDescription,
-            amount: normalized.amount,
-            currency: normalized.currency,
-            date: normalized.date,
-            pending: normalized.pending,
-            providerCategoryPrimary: normalized.providerCategoryPrimary,
-            providerCategoryDetailed: normalized.providerCategoryDetailed,
+            accountId: raw`excluded.account_id`,
+            providerPendingTransactionId: raw`excluded.provider_pending_transaction_id`,
+            merchantName: raw`excluded.merchant_name`,
+            originalDescription: raw`excluded.original_description`,
+            amount: raw`excluded.amount`,
+            currency: raw`excluded.currency`,
+            date: raw`excluded.date`,
+            pending: raw`excluded.pending`,
+            providerCategoryPrimary: raw`excluded.provider_category_primary`,
+            providerCategoryDetailed: raw`excluded.provider_category_detailed`,
             updatedAt: new Date(),
           },
         })
         .returning({ inserted: raw<boolean>`(xmax = 0)` });
 
-      if (inserted[0]?.inserted) counts.added += 1;
-      else counts.updated += 1;
+      for (const row of written) {
+        if (row.inserted) counts.added += 1;
+        else counts.updated += 1;
+      }
     }
 
     if (page.removed.length > 0) {

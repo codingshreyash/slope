@@ -21,7 +21,7 @@ const ALLOCATION_BUCKETS: Readonly<Record<string, string>> = {
   derivative: 'Derivatives',
 };
 
-export function allocationBucket(securityType: string | null): string {
+function allocationBucket(securityType: string | null): string {
   if (!securityType) return 'Other';
   return ALLOCATION_BUCKETS[securityType.toLowerCase()] ?? 'Other';
 }

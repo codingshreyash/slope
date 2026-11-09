@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUnlockedApi } from '@/lib/auth/api-guard';
-import { linkItem, syncAndClassify } from '@/lib/plaid/sync';
+import { SyncBusyError, linkItem, syncAndClassify } from '@/lib/plaid/sync';
 import { plaidErrorResponse } from '@/lib/plaid/errors';
 
 /**
@@ -26,8 +26,20 @@ export async function POST(request: Request) {
 
     // Plaid may still be preparing transactions for a brand-new Item. That is
     // reported as a warning on the result, not a failure of the connection.
-    const { results, classification } = await syncAndClassify(plaidItemId);
-    return NextResponse.json({ ok: true, result: results[0], classification });
+    /*
+     * The connection is already saved by this point. If a sync is in flight,
+     * the new item is simply picked up by the next one — so this reports the
+     * link as the success it is rather than failing on a timing collision.
+     */
+    try {
+      const { results, classification } = await syncAndClassify(plaidItemId);
+      return NextResponse.json({ ok: true, result: results[0], classification });
+    } catch (error) {
+      if (error instanceof SyncBusyError) {
+        return NextResponse.json({ ok: true, pending: 'a sync was already running' });
+      }
+      throw error;
+    }
   } catch (error) {
     return plaidErrorResponse(error);
   }

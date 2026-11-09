@@ -10,7 +10,7 @@
  * Nothing downstream negates an amount again.
  */
 
-import { fromDecimal, type Money } from '@/lib/money';
+import { fromDecimal } from '@/lib/money';
 import type { PlaidAccount, PlaidHolding, PlaidSecurity, PlaidTransaction } from './client';
 
 export class CurrencyUnknownError extends Error {
@@ -63,7 +63,7 @@ export interface NormalizedAccount {
 /**
  * Balances are stored exactly as the institution reports them: a credit-card
  * balance is a positive amount owed. Turning that into a signed contribution to
- * net worth is Phase 2's decision, made once and visibly, rather than buried in
+ * net worth is net worth's own decision, made once and visibly, rather than buried in
  * this adapter where nobody would find it.
  */
 export function normalizeAccount(account: PlaidAccount): NormalizedAccount {
@@ -197,10 +197,4 @@ export function normalizeHolding(holding: PlaidHolding): NormalizedHolding {
     costBasis: minor(holding.cost_basis),
     currency,
   };
-}
-
-/** Convenience for the UI: a stored minor-unit amount back into Money. */
-export function asMoney(minor: bigint | null, currency: string | null): Money | null {
-  if (minor === null || !currency) return null;
-  return { minor, currency };
 }

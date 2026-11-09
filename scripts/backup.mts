@@ -17,6 +17,8 @@ import { config } from 'dotenv';
 config({ path: '.env.local', quiet: true });
 
 import { execFile } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import postgres from 'postgres';
@@ -33,8 +35,20 @@ if (!url) {
 const parsed = new URL(url);
 const dbName = parsed.pathname.replace(/^\//, '');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-mkdirSync('backups', { recursive: true });
-const file = `backups/slope-${stamp}.sql`;
+
+/*
+ * Written outside the repository by default.
+ *
+ * A dump is every balance and every transaction in one readable file. Inside
+ * the working tree it is one `git add -f`, one editor search, one folder sync
+ * away from somewhere it should not be — and `.gitignore` only stops the
+ * first of those. SLOPE_BACKUP_DIR overrides; the default sits beside the
+ * project rather than in it.
+ */
+const dir =
+  process.env.SLOPE_BACKUP_DIR ?? join(homedir(), '.slope-backups');
+mkdirSync(dir, { recursive: true, mode: 0o700 });
+const file = join(dir, `slope-${stamp}.sql`);
 
 /** pg_dump and psql run inside the container, so no client is needed locally. */
 async function inContainer(args: string[]) {

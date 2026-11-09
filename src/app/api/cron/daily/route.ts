@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { safeEqual } from '@/lib/crypto';
 import { env } from '@/lib/env';
-import { syncAndClassify } from '@/lib/plaid/sync';
+import { SyncBusyError, syncAndClassify } from '@/lib/plaid/sync';
 import { pruneExpiredSessions } from '@/lib/auth/session';
 import { refreshBenchmark } from '@/lib/portfolio/benchmark';
 import { evaluateNotifications } from '@/lib/notifications/service';
@@ -68,6 +68,15 @@ export async function POST(request: Request) {
       notificationsCreated: notified.created,
     });
   } catch (error) {
+    /*
+     * Someone opened the app as the job started. Not a failure: a skipped run
+     * costs a few hours of freshness and the sync that displaced it is doing
+     * the same work. Reported as ok so the platform does not retry into the
+     * run that is already going.
+     */
+    if (error instanceof SyncBusyError) {
+      return NextResponse.json({ ok: true, skipped: 'a sync was already running' });
+    }
     console.error('[cron] daily job failed:', error instanceof Error ? error.name : 'unknown');
     return NextResponse.json({ error: 'Job failed.' }, { status: 500 });
   }

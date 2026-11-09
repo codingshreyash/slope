@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUnlockedApi } from '@/lib/auth/api-guard';
-import { syncAndClassify } from '@/lib/plaid/sync';
+import { SyncBusyError, syncAndClassify } from '@/lib/plaid/sync';
 import { plaidErrorResponse } from '@/lib/plaid/errors';
 
 /**
@@ -42,6 +42,14 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, results, classification, snapshots });
   } catch (error) {
+    /*
+     * 409, not 500: nothing is broken, the work is already happening. The
+     * refresh that fires on app open can start one of these, so pressing Sync
+     * a second later is an ordinary thing to do.
+     */
+    if (error instanceof SyncBusyError) {
+      return NextResponse.json({ error: 'A sync is already running.' }, { status: 409 });
+    }
     return plaidErrorResponse(error);
   }
 }

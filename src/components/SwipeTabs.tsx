@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { TAB_HREFS } from './BottomNav';
+import { prefersReducedMotion } from '@/lib/motion';
 
 /**
  * Swipe left and right between the four primary tabs.
@@ -58,7 +59,7 @@ export function SwipeTabs({ children }: { children: React.ReactNode }) {
     const node = surface.current;
     if (!node || !isTab) return;
 
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduceMotion = prefersReducedMotion();
 
     let startX = 0;
     let startY = 0;

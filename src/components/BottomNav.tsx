@@ -96,7 +96,7 @@ export function PortfolioIcon({ active }: IconProps) {
   );
 }
 
-export function MoreIcon({ active }: IconProps) {
+function MoreIcon({ active }: IconProps) {
   return (
     <svg {...base(active)}>
       <circle cx="4.5" cy="10" r="1.15" fill="currentColor" stroke="none" />
