@@ -84,6 +84,31 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /*
+   * Keyboard focus, visible.
+   *
+   * Suppressing the tap highlight above removed the only affordance a browser
+   * offered, and nothing replaced it — tabbing through the app showed nothing
+   * at all. That mattered little when this was phone-only; a desktop layout
+   * with a sidebar shipped, and keyboard became a first-class way in.
+   *
+   * :focus-visible rather than :focus, so a pressed button does not keep a
+   * ring a mouse user never asked for. The offset keeps the ring clear of the
+   * rounded surfaces most controls sit on, and the brand colour carries
+   * enough contrast against both --color-bg and --color-card.
+   */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* A focused row is a full-width surface; a ring inside it reads better. */
+  a:focus-visible,
+  button:focus-visible {
+    outline-offset: -2px;
+  }
+
   ::selection {
     background: color-mix(in oklab, var(--color-brand) 35%, transparent);
   }

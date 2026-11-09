@@ -91,7 +91,7 @@ check goes red.
 
 ---
 
-### 4. No visible keyboard focus anywhere
+### 4. ✅ No visible keyboard focus anywhere
 `correctness` · `a11y` · `visual`
 
 **Why.** `globals.css` sets `-webkit-tap-highlight-color: transparent` on every
