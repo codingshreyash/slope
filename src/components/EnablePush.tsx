@@ -68,7 +68,7 @@ export function EnablePush({
 
   if (unavailable === 'insecure-origin') {
     return (
-      <p className="text-label leading-relaxed text-text-muted">
+      <p className="text-secondary leading-normal text-text-muted">
         Push needs a secure origin. This deployment is served over http, and browsers will not
         deliver notifications to it.
       </p>
@@ -77,7 +77,7 @@ export function EnablePush({
 
   if (unavailable === 'no-keys' || !publicKey) {
     return (
-      <p className="text-label leading-relaxed text-text-muted">
+      <p className="text-secondary leading-normal text-text-muted">
         Push is not configured on this deployment. Run <code>pnpm push:keys</code> and add the
         pair to <code>.env.local</code>.
       </p>
@@ -111,7 +111,7 @@ export function EnablePush({
 
   if (state === 'unsupported') {
     return (
-      <p className="text-label leading-relaxed text-text-muted">
+      <p className="text-secondary leading-normal text-text-muted">
         This browser cannot receive push notifications. On iPhone, add Slope to your home screen
         first — Safari only offers them to an installed app.
       </p>
@@ -119,7 +119,7 @@ export function EnablePush({
   }
 
   if (state === 'on') {
-    return <p className="text-label text-positive">This device will receive notifications.</p>;
+    return <p className="shrink-0 text-secondary text-positive">On</p>;
   }
 
   return (
@@ -128,17 +128,17 @@ export function EnablePush({
         type="button"
         onClick={enable}
         disabled={state === 'busy'}
-        className="rounded-lg bg-brand px-4 py-2.5 text-body font-medium text-on-brand active:opacity-80 disabled:opacity-50"
+        className="shrink-0 whitespace-nowrap text-secondary font-medium text-accent active:opacity-70 disabled:opacity-50"
       >
-        {state === 'busy' ? 'Enabling…' : 'Enable on this device'}
+        {state === 'busy' ? 'Enabling…' : 'Enable'}
       </button>
       {state === 'denied' && (
-        <p className="mt-2 text-label leading-relaxed text-text-muted">
+        <p className="mt-2 text-secondary leading-normal text-text-muted">
           Notifications are blocked for this site. Allow them in your browser settings, then try
           again.
         </p>
       )}
-      {message && <p className="mt-2 text-label text-negative">{message}</p>}
+      {message && <p className="mt-2 text-secondary text-negative">{message}</p>}
     </div>
   );
 }

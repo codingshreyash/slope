@@ -9,7 +9,7 @@ function Save() {
     <button
       type="submit"
       disabled={pending}
-      className="inline-flex h-9 shrink-0 items-center rounded-full bg-card-active px-4 text-[13px] font-medium text-text disabled:opacity-60"
+      className="inline-flex h-10 shrink-0 items-center rounded-button bg-control px-3.5 text-compact font-medium text-text disabled:opacity-60 md:h-9"
     >
       {pending ? 'Saving…' : 'Save'}
     </button>
@@ -19,25 +19,24 @@ function Save() {
 /** The owner's name as Zelle and Venmo print it. See lib/transfers/self.ts. */
 export function TransferNamesForm({ names }: { names: string[] }) {
   return (
-    <form action={saveTransferNames} className="px-4 py-3">
-      <label htmlFor="transfer-names" className="block text-body text-text">
-        Your name on payments
+    <form action={saveTransferNames} className="border-y border-hairline py-3">
+      <label htmlFor="transfer-names" className="block text-body md:text-compact">
+        Your name on Zelle and Venmo
       </label>
-      <p className="mt-0.5 text-[13px] leading-relaxed text-text-muted">
-        A Zelle or Venmo naming you went to your own account, so it counts as a transfer, not
-        spending. Use your full name; separate spellings with commas.
-      </p>
-      <div className="mt-3 flex items-center gap-2">
+      <div className="mt-2.5 flex items-center gap-2 md:max-w-[460px]">
         <input
           id="transfer-names"
           name="names"
           defaultValue={names.join(', ')}
           placeholder="Alex Morgan, A Morgan"
           autoComplete="name"
-          className="h-10 min-w-0 flex-1 rounded-lg bg-card-active px-3 text-body text-text outline-none placeholder:text-text-muted focus:ring-2 focus:ring-brand/60"
+          className="h-10 min-w-0 flex-1 rounded-button border border-outline bg-transparent px-3 text-body text-text outline-none placeholder:text-text-muted focus:border-accent md:h-9 md:text-compact"
         />
         <Save />
       </div>
+      <p className="mt-2 text-secondary leading-normal text-text-muted">
+        Payments to this name count as transfers, not spending. Separate spellings with commas.
+      </p>
     </form>
   );
 }

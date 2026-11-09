@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { LockScreen } from '@/components/LockScreen';
 import { hasOwner, isUnclaimed } from '@/lib/auth/session';
+import { env } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,15 @@ export default async function SetupPage() {
     return (
       <LockScreen
         mode="adopt"
-        subtitle="This deployment already holds your data, but the passkey you have was made on a different domain. Enter the claim secret to add one here."
+        origin={originParts()}
+        title={
+          <>
+            Your data is here.
+            <br />
+            Your passkey isn&rsquo;t.
+          </>
+        }
+        subtitle="The passkey you have was made on a different domain. Enter the claim secret once to add one for this address."
       />
     );
   }
@@ -25,7 +34,19 @@ export default async function SetupPage() {
   return (
     <LockScreen
       mode="setup"
-      subtitle="This deployment has no owner yet. Create a passkey to claim it."
+      origin={originParts()}
+      title="Claim this deployment"
+      subtitle="Nobody owns it yet. Create a passkey on this device and it becomes the only way in."
     />
   );
+}
+
+/** The address Slope is actually being served from, for the footer line. */
+function originParts(): { host: string; protocol: string } | null {
+  try {
+    const url = new URL(env().SLOPE_ORIGIN);
+    return { host: url.host, protocol: url.protocol };
+  } catch {
+    return null;
+  }
 }

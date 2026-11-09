@@ -28,7 +28,7 @@ export function SignOutButton() {
       type="button"
       onClick={signOut}
       disabled={busy}
-      className="flex min-h-14 w-full items-center px-4 text-left text-body text-negative transition-colors active:bg-card-active disabled:opacity-50"
+      className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-button border border-negative-border px-3 text-secondary font-medium text-negative transition-opacity active:opacity-70 disabled:opacity-50"
     >
       {busy ? 'Signing out…' : failed ? 'Could not sign out. Try again' : 'Sign out'}
     </button>

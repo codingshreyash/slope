@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
-import { SlopeMark } from './SlopeMark';
 
 /**
  * `adopt` is setup on a deployment that already has an owner and data — the
@@ -18,7 +17,19 @@ type Mode = 'unlock' | 'setup' | 'adopt';
  * same gesture to the user: present the passkey. The OS surfaces Face ID
  * itself — Slope never draws a fake biometric prompt (spec §18).
  */
-export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string }) {
+export function LockScreen({
+  mode,
+  title,
+  subtitle,
+  origin,
+}: {
+  mode: Mode;
+  /** Two short lines; the hand-off breaks them deliberately. */
+  title: React.ReactNode;
+  subtitle: string;
+  /** "localhost:3000 · http" — said plainly, because it decides what works. */
+  origin: { host: string; protocol: string } | null;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +37,7 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
   const [claimSecret, setClaimSecret] = useState('');
   /** Set after a failed unlock: retry letting the device offer any passkey. */
   const [fallback, setFallback] = useState(false);
+  const [reveal, setReveal] = useState(false);
   const autoTried = useRef(false);
 
   /*
@@ -147,53 +159,109 @@ export function LockScreen({ mode, subtitle }: { mode: Mode; subtitle: string })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
-  return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gutter">
-      <div className="w-full max-w-xs text-center">
-        <SlopeMark className="mx-auto h-14 w-14" />
-        <h1 className="mt-6 text-metric font-semibold tracking-tight">Slope</h1>
-        <p className="mt-2 text-body leading-relaxed text-text-secondary">{subtitle}</p>
+  const insecure = origin !== null && origin.protocol !== 'https:' && origin.host.split(':')[0] !== 'localhost';
 
-        {mode === 'setup' && (
-          <input
-            value={handle}
-            onChange={(e) => setHandle(e.target.value)}
-            placeholder="Your name"
-            autoComplete="name"
-            maxLength={64}
-            disabled={busy}
-            className="mt-6 w-full rounded-lg border border-border bg-card px-4 py-3 text-body text-text outline-none placeholder:text-text-muted focus:border-brand disabled:opacity-50"
+  return (
+    <main className="gutter flex min-h-dvh flex-col justify-between pb-12 pt-16">
+      <div className="pt-20">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden>
+          <path
+            d="M4 18c5 0 9-3 16-12"
+            stroke="var(--color-accent)"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
+        </svg>
+        <h1 className="mt-5 text-large font-semibold leading-tight tracking-[-0.02em]">{title}</h1>
+        <p className="mt-3 max-w-sm text-body leading-normal text-text-secondary">{subtitle}</p>
+      </div>
+
+      <form
+        className="flex flex-col gap-3.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run();
+        }}
+      >
+        {mode === 'setup' && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="handle" className="text-secondary text-text-secondary">
+              Your name
+            </label>
+            <input
+              id="handle"
+              value={handle}
+              onChange={(e) => setHandle(e.target.value)}
+              autoComplete="name"
+              maxLength={64}
+              disabled={busy}
+              className="h-12 rounded-field border border-outline bg-transparent px-3.5 text-body text-text outline-none focus:border-accent disabled:opacity-50"
+            />
+          </div>
         )}
 
         {mode === 'adopt' && (
-          <input
-            value={claimSecret}
-            onChange={(e) => setClaimSecret(e.target.value)}
-            placeholder="Claim secret"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={busy}
-            className="mt-6 w-full rounded-lg border border-border bg-card px-4 py-3 text-body text-text outline-none placeholder:text-text-muted focus:border-brand disabled:opacity-50"
-          />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="secret" className="text-secondary text-text-secondary">
+              Claim secret
+            </label>
+            <div className="flex h-12 items-center gap-2 rounded-field border border-outline pl-3.5 pr-1.5">
+              <input
+                id="secret"
+                value={claimSecret}
+                onChange={(e) => setClaimSecret(e.target.value)}
+                placeholder="From the server's setup output"
+                type={reveal ? 'text' : 'password'}
+                autoComplete="one-time-code"
+                spellCheck={false}
+                disabled={busy}
+                className="min-w-0 flex-1 bg-transparent text-body tracking-[0.06em] text-text outline-none placeholder:tracking-normal placeholder:text-text-muted disabled:opacity-50"
+              />
+              <button
+                type="button"
+                onClick={() => setReveal((r) => !r)}
+                aria-label={reveal ? 'Hide secret' : 'Show secret'}
+                className="grid size-9 place-items-center rounded-button text-text-secondary"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                  {reveal && <path d="M3 3l18 18" />}
+                </svg>
+              </button>
+            </div>
+            <span className="text-small text-text-muted">
+              Printed where Slope is running, and in <span className="font-mono">slope.env</span>.
+            </span>
+          </div>
         )}
 
         <button
-          type="button"
-          onClick={() => void run()}
+          type="submit"
           disabled={busy}
-          className="mt-4 w-full rounded-lg bg-brand px-4 py-3 text-body font-medium text-on-brand transition-opacity active:opacity-80 disabled:opacity-50"
+          className="h-12 rounded-field bg-accent text-body font-medium text-on-accent transition-opacity active:opacity-80 disabled:opacity-50"
         >
-          {busy ? 'Waiting…' : mode === 'unlock' ? 'Unlock' : 'Create passkey'}
+          {busy ? 'Waiting…' : mode === 'unlock' ? 'Unlock' : 'Create passkey on this device'}
         </button>
 
         {error && (
-          <p role="alert" className="mt-4 text-body text-negative">
+          <p role="alert" className="text-body text-negative">
             {error}
           </p>
         )}
-      </div>
+
+        {origin && (
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-secondary text-text-muted">
+              {fallback ? 'Pick a passkey when the sheet opens.' : ''}
+            </span>
+            <span className={`text-small ${insecure ? 'text-warning' : 'text-text-muted'}`}>
+              {origin.host} · {origin.protocol.replace(':', '')}
+            </span>
+          </div>
+        )}
+      </form>
     </main>
   );
 }
