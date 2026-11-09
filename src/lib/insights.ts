@@ -259,6 +259,10 @@ function isoDate(instant: Date): FinancialDate {
  */
 export async function getShellStatus(): Promise<{
   needsReview: number;
+  /** Charges large enough, and in a category, that they may have been shared. */
+  splitCandidates: number;
+  /** Charges left out of every total until someone says what they are. */
+  uncategorized: number;
   securityNeedsAttention: boolean;
 }> {
   const today = todayInTimeZone(env().SLOPE_TZ);
@@ -272,8 +276,11 @@ export async function getShellStatus(): Promise<{
     isUnclaimed(),
   ]);
 
+  const uncategorized = uncategorizedRows[0]?.n ?? 0;
   return {
-    needsReview: toSplit.length + (uncategorizedRows[0]?.n ?? 0),
+    needsReview: toSplit.length + uncategorized,
+    splitCandidates: toSplit.length,
+    uncategorized,
     securityNeedsAttention: unclaimed,
   };
 }

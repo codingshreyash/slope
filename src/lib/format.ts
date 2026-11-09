@@ -169,3 +169,8 @@ export function formatLedgerDay(date: FinancialDate, today: FinancialDate): stri
   }
   return formatDay(date, today);
 }
+
+/** "November 2026", where there is room for the whole word. */
+export function formatMonthYearLong(monthOrDate: string): string {
+  return `${MONTHS_LONG[Number(monthOrDate.slice(5, 7)) - 1]} ${monthOrDate.slice(0, 4)}`;
+}

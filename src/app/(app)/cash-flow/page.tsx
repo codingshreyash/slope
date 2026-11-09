@@ -1,32 +1,43 @@
+import Link from 'next/link';
 import { ConnectButton } from '@/components/ConnectButton';
-import { IncomeSpendingBars } from '@/components/IncomeSpendingBars';
-import { HeroLabel } from '@/components/ScrubHero';
-import { ListGroup, ListRow } from '@/components/ListRow';
+import { MonthBars } from '@/components/MonthBars';
+import { MonthStepper } from '@/components/MonthStepper';
+import { InOutBars } from '@/components/InOutBars';
+import { CompositionBar, Swatch } from '@/components/CompositionBar';
+import { SectionHeader } from '@/components/Row';
 import { getCashFlow } from '@/lib/cashflow/service';
-import { cashFlowTrajectory } from '@/lib/notifications/evaluate';
-import { format, type Money } from '@/lib/money';
-import { formatDay, formatMonthName, formatPercent } from '@/lib/format';
+import { getShellStatus } from '@/lib/insights';
+import { format, subtract, type Money } from '@/lib/money';
+import { formatDay, formatMonthName, formatMonthYearLong, formatPercent } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Cash Flow (spec §8): where the money went this month, and where the month
- * is heading.
+ * Cash Flow: where the money went this month, and where the month is heading.
  *
  * Spending leads because it is the part of cash flow a person steers; income
  * is usually fixed. The projection is shown beside what a typical month costs,
- * so "on pace for $3,853" has something to be read against. Neither is
- * approximated from too little history — each is simply absent until earned.
+ * so "on pace for $4,082" has something to be read against — and the sentence
+ * beside it says how that figure was reached, because it is not the
+ * straight-line extrapolation the phrase "on pace" usually implies.
  *
- * No budgets, no targets, no "$482 / $600" (spec §9). Categories describe.
+ * No budgets, no targets, no "$482 / $600". Categories describe.
  */
-export default async function CashFlowPage() {
-  const view = await getCashFlow();
+export default async function CashFlowPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string }>;
+}) {
+  const { month: requested } = await searchParams;
+  const [view, queue] = await Promise.all([
+    getCashFlow(requested && /^\d{4}-\d{2}$/.test(requested) ? requested : undefined),
+    getShellStatus(),
+  ]);
 
   if (!view) {
     return (
       <div className="flex min-h-[70dvh] flex-col justify-center">
-        <h1 className="text-metric font-semibold tracking-tight text-text">No transactions yet</h1>
+        <h1 className="text-large font-semibold tracking-tight text-text">No transactions yet</h1>
         <p className="mt-2 max-w-sm text-body leading-relaxed text-text-secondary">
           Connect a checking account or card to see income and spending by month.
         </p>
@@ -40,96 +51,347 @@ export default async function CashFlowPage() {
   const whole = (m: Money) => format(m, { compactCents: true });
   const current = view.current;
   const spent = current?.spending ?? { minor: 0n, currency: view.currency };
-  const projected = view.projection.status === 'ok' ? view.projection.projected : null;
+  const income = current?.income ?? { minor: 0n, currency: view.currency };
+  const projection = view.projection.status === 'ok' ? view.projection : null;
   const typical = view.baseline.status === 'ok' ? view.baseline.typical : null;
-  const running = cashFlowTrajectory({ month: view.currentMonth, projected, typical }).length > 0;
+  const remainder = projection ? subtract(projection.projected, spent) : null;
+  const isThisMonth = view.currentMonth === view.thisMonth;
+  const dayOfMonth = Number(view.today.slice(8));
+
   const total = view.byCategory.reduce((acc, c) => acc + c.amount.minor, 0n);
+  const share = (m: Money) => (total > 0n ? Number((m.minor * 10_000n) / total) / 10_000 : 0);
+
+  const index = view.availableMonths.indexOf(view.currentMonth);
+  const step = (to: number) => {
+    const target = view.availableMonths[to];
+    return target && target !== view.thisMonth ? `/cash-flow?month=${target}` : target ? '/cash-flow' : null;
+  };
+  const previousHref = index > 0 ? step(index - 1) : null;
+  const nextHref = index >= 0 && index < view.availableMonths.length - 1 ? step(index + 1) : null;
+
+  /** The headline, which says how much of the month it covers. */
+  const heading = isThisMonth ? `Spent, ${dayOfMonth} day${dayOfMonth === 1 ? '' : 's'} in` : 'Spent';
+
+  /*
+   * The sentence must describe the projection Slope actually computes. It is
+   * not a daily rate carried forward: month-to-date is divided by the share of
+   * a month that has usually been spent by this day, taken as a median across
+   * complete months. Saying "at your usual daily pace" would be a plain lie
+   * about a number deliberately built not to be that.
+   */
+  const pace = projection ? (
+    <>
+      On pace for <span className="font-medium text-text">{whole(projection.projected)}</span>
+      {typical && ` · typical month ${whole(typical)}`}
+    </>
+  ) : typical ? (
+    `Typical month ${whole(typical)}`
+  ) : (
+    'A projection appears after a few months of history'
+  );
+
+  const method = projection
+    ? `By day ${projection.dayOfMonth}, ${formatPercent(projection.shareByNow)} of a month's spending has usually landed, across ${projection.monthsUsed} complete months. The hatch is this month's ${whole(spent)} scaled by that, less what is already spent.`
+    : view.projection.status === 'unavailable'
+      ? view.projection.reason
+      : null;
+
+  const bars = (
+    <MonthBars
+      currency={view.currency}
+      currentMonth={view.currentMonth}
+      typical={typical ? typical.minor.toString() : null}
+      projectedRemainder={remainder ? remainder.minor.toString() : null}
+      months={[...view.history, ...(current ? [current] : [])]
+        .filter((m, i, all) => all.findIndex((o) => o.month === m.month) === i)
+        .map((m) => ({
+          month: m.month,
+          income: m.income.minor.toString(),
+          spending: m.spending.minor.toString(),
+          net: m.net.minor.toString(),
+          complete: view.complete.includes(m.month),
+        }))}
+    />
+  );
+
+  const categoryRows = view.byCategory.map((category, i) => (
+    <Link
+      key={category.slug}
+      href={`/cash-flow/${category.slug}${view.currentMonth !== view.thisMonth ? `?month=${view.currentMonth}` : ''}`}
+      className="grid grid-cols-[1fr_76px_48px] items-baseline border-t border-hairline py-3 text-text md:grid-cols-[1fr_90px_60px] md:py-2.5"
+    >
+      <span className="inline-flex items-center gap-2.5 text-body md:text-compact">
+        {/* A swatch only where the stack actually shows a band. */}
+        {i < 3 ? <Swatch index={i} /> : <span className="w-2" />}
+        {category.name}
+      </span>
+      <span data-money className="text-right text-body md:text-compact">
+        {whole(category.amount)}
+      </span>
+      <span data-money className="text-right text-secondary text-text-muted">
+        {formatPercent(share(category.amount))}
+      </span>
+    </Link>
+  ));
+
+  const footnote = (
+    <>
+      Transfers between your own accounts are excluded.
+      {view.earliestData && ` History from ${formatDay(view.earliestData, view.today)}.`}
+      {view.baseline.status === 'unavailable' &&
+        ` A typical month needs ${view.baseline.monthsRequired} complete months; there are ${view.baseline.monthsAvailable} so far.`}
+    </>
+  );
 
   return (
     <>
-      <section>
-        <HeroLabel>{formatMonthName(view.currentMonth)} spending</HeroLabel>
-        <p data-money className="mt-1 text-hero font-semibold tracking-tight text-text">
-          {whole(spent)}
-        </p>
-        <p className="mt-1.5 text-[13px] text-text-muted">
-          {projected ? (
-            <>
-              <span className={running ? 'text-warning' : 'text-text-secondary'}>
-                On pace for {whole(projected)}
+      {/* ---------------------------------------------------------------- phone */}
+      <div className="md:hidden">
+        <header className="flex items-center justify-between pt-[calc(var(--safe-top)+11px)]">
+          <h1 className="text-title font-semibold tracking-[-0.01em]">Cash Flow</h1>
+          <MonthStepper
+            label={formatMonthName(view.currentMonth)}
+            previousHref={previousHref}
+            nextHref={nextHref}
+          />
+        </header>
+
+        <section className="pt-6">
+          <span className="text-body text-text-secondary">{heading}</span>
+          <h2 data-money className="mt-1 text-hero font-semibold tracking-[-0.03em]">
+            {whole(spent)}
+          </h2>
+          <p className="mt-1.5 text-body text-text-secondary">{pace}</p>
+        </section>
+
+        <section className="mt-6">
+          <InOutBars income={income} spending={spent} projectedRemainder={remainder} />
+          <div className="mt-0.5 flex items-baseline justify-between gap-3">
+            <span className="text-secondary text-text-muted">
+              {remainder && remainder.minor > 0n
+                ? `Hatched: ${whole(remainder)} more by ${formatDay(monthEnd(view.currentMonth), view.today)} if the month finishes like a typical one.`
+                : null}
+            </span>
+            {current && (
+              <span
+                data-money
+                className={`shrink-0 text-body font-medium ${current.net.minor >= 0n ? 'text-positive' : 'text-negative'}`}
+              >
+                {format(current.net, { compactCents: true, signed: true })} net
               </span>
-              {typical && ` · typical month ${whole(typical)}`}
-            </>
-          ) : typical ? (
-            `Typical month ${whole(typical)}`
-          ) : (
-            'A projection appears after a few months of history'
-          )}
-        </p>
+            )}
+          </div>
+        </section>
 
-        {current && (
-          <dl className="mt-5 flex gap-8 text-body">
-            <div>
-              <dt className="text-[13px] text-text-muted">Income</dt>
-              <dd data-money className="mt-0.5 text-text">{whole(current.income)}</dd>
-            </div>
-            <div>
-              <dt className="text-[13px] text-text-muted">Net</dt>
-              <dd data-money className={`mt-0.5 ${current.net.minor < 0n ? 'text-negative' : 'text-text'}`}>
-                {format(current.net, { compactCents: true, signed: true })}
-              </dd>
-            </div>
-          </dl>
+        <section className="mt-8">
+          <SectionHeader
+            as="h3"
+            aside={<Legend />}
+          >
+            Last six months
+          </SectionHeader>
+          <div className="mt-2.5">{bars}</div>
+        </section>
+
+        {view.byCategory.length > 0 && (
+          <section className="mt-7">
+            <SectionHeader
+              as="h3"
+              aside={
+                <span className="text-small text-text-muted">
+                  {view.byCategory.length} categor{view.byCategory.length === 1 ? 'y' : 'ies'}
+                </span>
+              }
+            >
+              Where it went
+            </SectionHeader>
+            <CompositionBar
+              className="mt-2.5"
+              segments={view.byCategory.slice(0, 3).map((c) => ({
+                key: c.slug,
+                label: c.name,
+                weight: share(c.amount),
+              })).concat(
+                view.byCategory.length > 3
+                  ? [{
+                      key: 'rest',
+                      label: 'Everything else',
+                      weight: view.byCategory.slice(3).reduce((sum, c) => sum + share(c.amount), 0),
+                    }]
+                  : [],
+              )}
+            />
+            <div className="mt-2.5 [&>:last-child]:border-b [&>:last-child]:border-hairline">{categoryRows}</div>
+          </section>
         )}
-      </section>
 
-      <div className="mt-8">
-        <IncomeSpendingBars
-          currency={view.currency}
-          months={[...view.history, ...(current ? [current] : [])]
-            .filter((m, i, all) => all.findIndex((o) => o.month === m.month) === i)
-            .sort((a, b) => a.month.localeCompare(b.month))
-            .slice(-24)
-            .map((m) => ({
-              month: m.month,
-              income: m.income.minor.toString(),
-              spending: m.spending.minor.toString(),
-              net: m.net.minor.toString(),
-              complete: view.complete.includes(m.month),
-            }))}
-        />
+        <p className="mt-3 text-small leading-normal text-text-muted">{footnote}</p>
       </div>
 
-      {view.byCategory.length > 0 && (
-        <div className="mt-8">
-          <ListGroup title={`Where it went in ${formatMonthName(view.currentMonth)}`}>
-            {view.byCategory.map((category) => {
-              const share = total > 0n ? Number((category.amount.minor * 10_000n) / total) / 10_000 : 0;
-              return (
-                <ListRow
-                  key={category.slug}
-                  href={`/cash-flow/${category.slug}`}
-                  title={category.name}
-                  detail={
-                    <span className="mt-1.5 block h-1 w-full overflow-hidden rounded-full bg-card-active" aria-hidden>
-                      <span className="block h-full rounded-full bg-text-muted" style={{ width: `${Math.max(share * 100, 1)}%` }} />
-                    </span>
-                  }
-                  value={whole(category.amount)}
-                  valueDetail={formatPercent(share)}
-                />
-              );
-            })}
-          </ListGroup>
-        </div>
-      )}
+      {/* --------------------------------------------------------------- laptop */}
+      <div className="hidden md:block">
+        <header className="flex flex-wrap items-center justify-between gap-6">
+          <div className="flex items-center gap-[18px]">
+            <h1 className="text-title font-semibold tracking-[-0.01em]">Cash Flow</h1>
+            <MonthStepper
+              size="sm"
+              label={formatMonthYearLong(`${view.currentMonth}-01`)}
+              previousHref={previousHref}
+              nextHref={nextHref}
+            />
+          </div>
+        </header>
 
-      <p className="mt-6 px-1 text-[13px] leading-relaxed text-text-muted">
-        Moving money between your own accounts is neither income nor spending.
-        {view.earliestData && ` History starts ${formatDay(view.earliestData)}.`}
-        {view.baseline.status === 'unavailable' &&
-          ` A typical month needs ${view.baseline.monthsRequired} complete months; there are ${view.baseline.monthsAvailable} so far.`}
-      </p>
+        <div className="mt-7 grid grid-cols-2">
+          <section className="pr-10">
+            <span className="text-body text-text-secondary">{heading}</span>
+            <p data-money className="mt-1 text-hero-lg font-semibold leading-none tracking-[-0.03em]">
+              {whole(spent)}
+            </p>
+            <p className="mt-2.5 text-body leading-normal text-text-secondary">{pace}</p>
+          </section>
+          <section className="flex flex-col justify-center gap-2.5 border-l border-hairline pl-10">
+            <InOutBars income={income} spending={spent} projectedRemainder={remainder} />
+            <div className="mt-1 flex items-baseline justify-between gap-3">
+              <span className="text-secondary text-text-muted">
+                {remainder && remainder.minor > 0n ? `Hatched: ${whole(remainder)} still projected` : null}
+              </span>
+              {current && (
+                <span
+                  data-money
+                  className={`text-body font-medium ${current.net.minor >= 0n ? 'text-positive' : 'text-negative'}`}
+                >
+                  {format(current.net, { compactCents: true, signed: true })} net
+                </span>
+              )}
+            </div>
+          </section>
+        </div>
+
+        <section className="mt-10">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-body font-semibold">Last twelve months</h2>
+            <Legend />
+          </div>
+          <div className="mt-3">
+            <MonthBars
+              currency={view.currency}
+              currentMonth={view.currentMonth}
+              typical={typical ? typical.minor.toString() : null}
+              projectedRemainder={remainder ? remainder.minor.toString() : null}
+              count={12}
+              width={720}
+              height={200}
+              barWidth={18}
+              months={[...view.history, ...(current ? [current] : [])]
+                .filter((m, i, all) => all.findIndex((o) => o.month === m.month) === i)
+                .map((m) => ({
+                  month: m.month,
+                  income: m.income.minor.toString(),
+                  spending: m.spending.minor.toString(),
+                  net: m.net.minor.toString(),
+                  complete: view.complete.includes(m.month),
+                }))}
+            />
+          </div>
+        </section>
+
+        <div className="mt-10 grid grid-cols-[1.3fr_1fr] border-t border-hairline pt-6">
+          <section className="min-w-0 pr-10">
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-body font-semibold">Where it went</h2>
+              <span className="text-small text-text-muted">
+                {view.byCategory.length} categor{view.byCategory.length === 1 ? 'y' : 'ies'} · click for history
+              </span>
+            </div>
+            <CompositionBar
+              className="mt-3"
+              segments={view.byCategory.slice(0, 3).map((c) => ({
+                key: c.slug,
+                label: c.name,
+                weight: share(c.amount),
+              })).concat(
+                view.byCategory.length > 3
+                  ? [{
+                      key: 'rest',
+                      label: 'Everything else',
+                      weight: view.byCategory.slice(3).reduce((sum, c) => sum + share(c.amount), 0),
+                    }]
+                  : [],
+              )}
+            />
+            <div className="mt-3 [&>:last-child]:border-b [&>:last-child]:border-hairline">{categoryRows}</div>
+          </section>
+
+          <section className="min-w-0 border-l border-hairline pl-10">
+            <h2 className="text-body font-semibold">Worth knowing</h2>
+            <div className="mt-2.5 [&>:last-child]:border-b [&>:last-child]:border-hairline">
+              {method && (
+                <div className="border-t border-hairline py-3.5">
+                  <p className="text-compact">How the projection is reached</p>
+                  <p className="mt-1 text-secondary leading-normal text-text-muted">{method}</p>
+                </div>
+              )}
+              {view.byCategory[0] && (
+                <div className="border-t border-hairline py-3.5">
+                  <p className="text-compact">
+                    {view.byCategory[0].name} is {formatPercent(share(view.byCategory[0].amount))} of spending so far.
+                  </p>
+                  <p className="mt-1 text-secondary text-text-muted">
+                    {whole(view.byCategory[0].amount)} of {whole(spent)}.
+                  </p>
+                </div>
+              )}
+              {queue.splitCandidates > 0 && (
+                <div className="border-t border-hairline py-3.5">
+                  <p className="text-compact">
+                    {queue.splitCandidates === 1
+                      ? 'One charge over $100 may be shared.'
+                      : `${queue.splitCandidates} charges over $100 may be shared.`}
+                  </p>
+                  <p className="mt-1 text-secondary text-text-muted">
+                    Splitting would lower the categories they sit in.{' '}
+                    <Link href="/transactions?filter=split" className="font-medium text-accent">
+                      Review
+                    </Link>
+                  </p>
+                </div>
+              )}
+              {queue.uncategorized > 0 && (
+                <div className="border-t border-hairline py-3.5">
+                  <p className="text-compact">
+                    {queue.uncategorized === 1
+                      ? 'One transaction has no category.'
+                      : `${queue.uncategorized} transactions have no category.`}
+                  </p>
+                  <p className="mt-1 text-secondary text-text-muted">
+                    They are left out of these totals until you file them.
+                  </p>
+                </div>
+              )}
+            </div>
+            <p className="mt-3.5 text-small leading-normal text-text-muted">{footnote}</p>
+          </section>
+        </div>
+      </div>
     </>
   );
+}
+
+/** The two colours, named once, beside the chart that uses them. */
+function Legend() {
+  return (
+    <span className="text-small text-text-muted">
+      <span aria-hidden className="mr-1.5 inline-block size-2 rounded-bar bg-positive align-[-1px]" />
+      In
+      <span aria-hidden className="ml-3 mr-1.5 inline-block size-2 rounded-bar bg-text align-[-1px]" />
+      Out
+    </span>
+  );
+}
+
+/** The last day of a 'YYYY-MM' month, as a financial date. */
+function monthEnd(month: string): string {
+  const [year, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
 }

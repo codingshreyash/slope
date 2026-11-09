@@ -28,7 +28,12 @@ export interface CategorySpend {
 export interface CashFlowView {
   currency: string;
   today: FinancialDate;
+  /** The month being shown, which is this month unless one was asked for. */
   currentMonth: MonthKey;
+  /** The month Slope is actually in, so a screen can say "so far". */
+  thisMonth: MonthKey;
+  /** Months with any activity, oldest first — what the stepper may reach. */
+  availableMonths: MonthKey[];
   current: MonthTotals | null;
   history: MonthTotals[];
   complete: MonthKey[];
@@ -45,7 +50,14 @@ export interface CashFlowView {
  * to the pure functions in monthly.ts, which are where the decisions and the
  * refusals live.
  */
-export async function getCashFlow(): Promise<CashFlowView | null> {
+/**
+ * Assemble the cash-flow view, for this month or an earlier one.
+ *
+ * A past month is complete, so it gets no projection: "on pace for" is a
+ * statement about a month still running, and attaching one to October would
+ * be a forecast of the past.
+ */
+export async function getCashFlow(month?: MonthKey): Promise<CashFlowView | null> {
   const today = todayInTimeZone(env().SLOPE_TZ);
 
   const rows = await db
@@ -103,7 +115,11 @@ export async function getCashFlow(): Promise<CashFlowView | null> {
   }));
 
   const history = monthlyTotals(ledger, currency);
-  const currentMonth = monthKeyOf(today);
+  const thisMonth = monthKeyOf(today);
+  const availableMonths = [...history.map((m) => m.month)].sort();
+  // An unknown month would silently show an empty screen as though it were a
+  // month with no spending, so it falls back rather than inventing one.
+  const currentMonth = month && availableMonths.includes(month) ? month : thisMonth;
   const earliestData = rows[0].date;
   const complete = completeMonths(
     history.map((m) => m.month),
@@ -123,6 +139,7 @@ export async function getCashFlow(): Promise<CashFlowView | null> {
   }
 
   const current = history.find((m) => m.month === currentMonth) ?? null;
+  const isThisMonth = currentMonth === thisMonth;
 
   // Current-month spending by category. A refund inside a category reduces it.
   const byCategoryMap = new Map<string, { name: string; minor: bigint }>();
@@ -177,18 +194,22 @@ export async function getCashFlow(): Promise<CashFlowView | null> {
     currency,
     today,
     currentMonth,
+    thisMonth,
+    availableMonths,
     current,
     history: history.filter((m) => m.month !== currentMonth).reverse(),
     complete,
     baseline: typicalSpending(history, complete, currency),
-    projection: projectMonthEnd({
-      monthToDateSpending: current?.spending ?? zero(currency),
-      today,
-      monthly: history,
-      complete,
-      dailyByMonth,
-      currency,
-    }),
+    projection: isThisMonth
+      ? projectMonthEnd({
+          monthToDateSpending: current?.spending ?? zero(currency),
+          today,
+          monthly: history,
+          complete,
+          dailyByMonth,
+          currency,
+        })
+      : { status: 'unavailable', reason: `${currentMonth} is complete; there is nothing left to project.` },
     byCategory,
     earliestData,
   };

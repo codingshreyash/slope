@@ -8,6 +8,14 @@
  */
 const RAMP = [
   'var(--color-accent)',
+  'var(--color-accent-60)',
+  'var(--color-accent-35)',
+  'var(--color-inactive)',
+];
+
+/** The portfolio's allocation stack, which the hand-off steps differently. */
+export const ALLOCATION_RAMP = [
+  'var(--color-accent)',
   'var(--color-accent-55)',
   'var(--color-accent-30)',
   'var(--color-inactive)',
