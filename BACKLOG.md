@@ -457,7 +457,7 @@ until the first time you come back to it on another machine.
 
 ---
 
-### 22. `docs/phase-1-verification.md` describes a process that is over
+### 22. ✅ `docs/phase-1-verification.md` describes a process that is over
 `code-quality` · `dx`
 
 **Why.** It is a runbook for verifying Phase 1 against a real institution,
@@ -475,7 +475,7 @@ exists.
 
 ---
 
-### 23. Phase numbers leak through code comments
+### 23. ✅ Phase numbers leak through code comments
 `code-quality`
 
 **Why.** Sixteen tracked files reference "Phase N" — `src/db/schema.ts` has

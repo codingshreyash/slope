@@ -1,8 +1,8 @@
 /**
  * Summing a ledger into income and spending.
  *
- * Phase 4 builds the Cash Flow screen on this; the function exists now because
- * the invariants it enforces are Phase 2's (spec §25) and an invariant with no
+ * The Cash Flow screen is built on this. It exists separately because the
+ * invariants it enforces are the ledger's (spec §25), and an invariant with no
  * summation to enforce it is just a comment.
  *
  * Four things are counted as neither income nor spending, for four different

@@ -11,7 +11,7 @@
  *   - Anything sourced from a provider keeps its provider id so sync can be
  *     idempotent.
  *
- * Phase 0 covers authentication only. Financial tables land in Phases 1–2.
+ * Authentication first; the financial tables follow below.
  */
 
 import {
@@ -138,7 +138,7 @@ export type WebauthnCredential = typeof webauthnCredentials.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 
 // ---------------------------------------------------------------------------
-// Phase 1 — Plaid.
+// Plaid: connections, accounts, transactions.
 //
 // These tables hold normalized Slope records, not raw Plaid responses. Every
 // provider field is either mapped to a column Slope actually uses or dropped.
@@ -195,7 +195,7 @@ export const plaidItems = pgTable('plaid_items', {
  * Balances are minor units with an explicit currency, like every other money
  * value in Slope. They are stored exactly as the institution reports them: a
  * credit-card balance is a positive amount owed, not a negative asset. Turning
- * that into a signed contribution to net worth is Phase 2's job, and doing it
+ * that into a signed contribution to net worth belongs to net worth, and doing it
  * here would bury the decision in an adapter.
  */
 export const accounts = pgTable('accounts', {
@@ -321,7 +321,7 @@ export const securities = pgTable('securities', {
  *
  * `quantity` is a share count, not money, so it is `numeric` read as a string.
  * Share counts are fractional and a float would drift; nothing multiplies it
- * in Phase 1, and when something does it will do so exactly.
+ * yet, and when something does it will do so exactly.
  */
 export const investmentHoldings = pgTable('investment_holdings', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -350,7 +350,7 @@ export type Security = typeof securities.$inferSelect;
 export type InvestmentHolding = typeof investmentHoldings.$inferSelect;
 
 // ---------------------------------------------------------------------------
-// Phase 2 — Financial core.
+// The financial core: categories, rules, splits, snapshots.
 // ---------------------------------------------------------------------------
 
 /**
@@ -444,7 +444,7 @@ export type TransactionSplit = typeof transactionSplits.$inferSelect;
 export type AccountSnapshot = typeof accountSnapshots.$inferSelect;
 
 // ---------------------------------------------------------------------------
-// Phase 5 — Portfolio.
+// Portfolio: securities, holdings, cash flows, benchmark prices.
 // ---------------------------------------------------------------------------
 
 /**
@@ -501,7 +501,7 @@ export type InvestmentCashFlow = typeof investmentCashFlows.$inferSelect;
 export type BenchmarkPrice = typeof benchmarkPrices.$inferSelect;
 
 // ---------------------------------------------------------------------------
-// Phase 6 — Subscriptions.
+// Subscriptions: detected recurring charges and their history.
 // ---------------------------------------------------------------------------
 
 /**
@@ -552,7 +552,7 @@ export const subscriptionCharges = pgTable('subscription_charges', {
 export type Subscription = typeof subscriptions.$inferSelect;
 
 // ---------------------------------------------------------------------------
-// Phase 7 — Historical import.
+// Historical import: statement files and what came from them.
 // ---------------------------------------------------------------------------
 
 /**
@@ -589,7 +589,7 @@ export const imports = pgTable('imports', {
 export type Import = typeof imports.$inferSelect;
 
 // ---------------------------------------------------------------------------
-// Phase 8 — Notifications.
+// Notifications: what Slope may say, and where to push it.
 // ---------------------------------------------------------------------------
 
 /**

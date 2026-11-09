@@ -63,7 +63,7 @@ export interface NormalizedAccount {
 /**
  * Balances are stored exactly as the institution reports them: a credit-card
  * balance is a positive amount owed. Turning that into a signed contribution to
- * net worth is Phase 2's decision, made once and visibly, rather than buried in
+ * net worth is net worth's own decision, made once and visibly, rather than buried in
  * this adapter where nobody would find it.
  */
 export function normalizeAccount(account: PlaidAccount): NormalizedAccount {

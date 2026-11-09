@@ -1,6 +1,6 @@
 # Threat model
 
-Reviewed 2026-09-02, Phase 9. Slope is a single-user, self-hosted, read-only
+Reviewed 2026-09-02. Slope is a single-user, self-hosted, read-only
 financial dashboard. The trust boundary is one person and one deployment.
 
 ## What an attacker would want

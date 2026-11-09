@@ -169,7 +169,7 @@ export function largeTransactions(
 /**
  * Spending on course to land well above a typical month.
  *
- * Requires BOTH a projection and a baseline. Phase 4 declines to produce
+ * Requires BOTH a projection and a baseline. Cash flow declines to produce
  * either without enough history, and a trajectory warning built on a guess
  * would be worse than silence.
  *

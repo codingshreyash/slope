@@ -32,7 +32,7 @@ self.addEventListener('activate', (event) => {
 });
 
 /*
- * Push (Phase 8).
+ * Push.
  *
  * The payload carries only what the notification says — a title, a body and a
  * path. No balances, no account names, no amounts beyond what the message

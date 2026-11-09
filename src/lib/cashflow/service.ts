@@ -66,7 +66,7 @@ export async function getCashFlow(): Promise<CashFlowView | null> {
   if (rows.length === 0) return null;
 
   const currencies = new Set(rows.map((r) => r.currency));
-  if (currencies.size > 1) return null; // Phase 4 does not convert currencies.
+  if (currencies.size > 1) return null; // Slope does not convert currencies.
   const currency = [...currencies][0];
 
   /*

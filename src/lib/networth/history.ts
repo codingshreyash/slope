@@ -8,7 +8,7 @@
  *   observed — recorded from a live balance. Authoritative.
  *   derived  — back-computed from transactions. Valid for depository and
  *              credit accounts ONLY.
- *   imported — from a statement (Phase 7).
+ *   imported — from a statement.
  *
  * Back-computation is invalid for investment accounts because their value
  * moves without any transaction: a market rally is not a deposit. Deriving

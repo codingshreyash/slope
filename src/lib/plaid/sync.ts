@@ -1,7 +1,7 @@
 /**
  * Item linking and synchronization.
  *
- * The whole of Phase 1's correctness lives in one property: running sync twice
+ * The whole of this module's correctness lives in one property: running sync twice
  * must leave the database identical to running it once. Every write here is an
  * upsert keyed on a provider identifier, and the transaction cursor is only
  * advanced after the page it describes has been committed.

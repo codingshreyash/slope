@@ -133,7 +133,7 @@ export async function evaluateNotifications(): Promise<{ created: number; suppre
       weekKey: isoWeekKey(today),
       netWorthChange,
       spent: spentThisWeek > 0n ? { minor: spentThisWeek, currency } : null,
-      // Portfolio return needs two valuations; Phase 5 declines below that.
+      // Portfolio return needs two valuations and declines below that.
       portfolioChangeFraction: null,
     }),
   ];

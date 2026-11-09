@@ -3,7 +3,7 @@
  *
  * In-process, so it bounds abuse against a single instance only. That is the
  * right size for a single-user deployment and it costs no dependency and no
- * database round trip. Phase 9 revisits this if Slope ever runs more than one
+ * database round trip. Revisit it if Slope ever runs more than one
  * instance, where a shared store would be required to be meaningful.
  */
 
