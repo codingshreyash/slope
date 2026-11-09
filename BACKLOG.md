@@ -14,7 +14,9 @@ change behaviour or architecture in ways that are your call, not mine; all five
 are now decided.
 
 Items are checked off as they land on `overnight/backlog`. Items 10 and 30 are
-deferred by the owner and were not attempted.
+deferred by the owner and were not attempted; items 6, 7, 8, 12 and 13 were
+deferred by the overnight run because the DB-backed suite that validates them
+could not be run reliably — see MORNING_REPORT.md.
 
 ---
 
