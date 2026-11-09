@@ -1,13 +1,6 @@
 name: CI
 
-on:
-  push:
-    branches: ['**']
-  pull_request:
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+on: [push, pull_request]
 
 jobs:
   check:
@@ -17,23 +10,20 @@ jobs:
     # rather than mocking the database, which is what makes it worth running.
     services:
       postgres:
-        image: postgres:18
+        image: postgres:16
         env:
           POSTGRES_USER: slope
           POSTGRES_PASSWORD: slope
           POSTGRES_DB: slope
-        ports: ['5433:5432']
-        options: >-
-          --health-cmd "pg_isready -U slope"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
+        ports:
+          - 5433:5432
+        options: --health-cmd=pg_isready --health-interval=5s --health-timeout=5s --health-retries=20
 
     env:
       DATABASE_URL: postgresql://slope:slope@localhost:5433/slope
       # Deterministic stand-ins. Plaid credentials are deliberately absent:
-      # tests/setup.ts deletes them anyway so a forgotten mock fails loudly
-      # instead of making a billable call.
+      # tests/setup.ts deletes them anyway, so a forgotten mock fails loudly
+      # instead of making a billable call against real accounts.
       SLOPE_TZ: America/New_York
       SLOPE_ORIGIN: http://localhost:3000
       SLOPE_RP_ID: localhost
@@ -53,10 +43,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-
       - run: pnpm typecheck
-
       - run: pnpm lint
-
       # `pretest` creates and migrates the separate *_test database.
       - run: pnpm test
