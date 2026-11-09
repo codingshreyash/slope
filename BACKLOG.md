@@ -655,7 +655,7 @@ agreed ceiling.
 
 ---
 
-### 33. `prefers-reduced-motion` covers animations but not the swipe
+### 33. ✅ `prefers-reduced-motion` covers animations but not the swipe
 `visual` · `a11y`
 
 **Why.** `globals.css` collapses animation durations under

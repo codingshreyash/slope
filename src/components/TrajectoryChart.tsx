@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { format } from '@/lib/money';
+import { prefersReducedMotion } from '@/lib/motion';
 
 export interface ChartPoint {
   date: string;
@@ -198,12 +199,17 @@ export function TrajectoryChart({
   const active = activeIndex === null ? null : geometry.coords[activeIndex];
   const end = geometry.coords[geometry.coords.length - 1];
 
+  /*
+   * The read-out dot slides as the scrub moves. Honoured here rather than
+   * left to the stylesheet because the position is set inline, and the global
+   * reduced-motion rule only reaches CSS transitions it can see.
+   */
   const dot = (c: { x: number; y: number }, emphasis: boolean) => (
     <span
       aria-hidden
       className={`pointer-events-none absolute rounded-full bg-brand ${
         emphasis ? 'size-2.5 ring-2 ring-bg' : 'size-1.5'
-      }`}
+      } ${prefersReducedMotion() ? '' : 'transition-[left,top] duration-75'}`}
       style={{
         left: `${(c.x / WIDTH) * 100}%`,
         top: `${(c.y / HEIGHT) * 100}%`,
