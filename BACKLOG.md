@@ -20,7 +20,7 @@ deferred by the owner and were not attempted.
 
 ## P0
 
-### 1. Nothing stops two syncs running at once
+### 1. ✅ Nothing stops two syncs running at once
 `correctness`
 
 **Why.** Three things can start a sync: the cron, the Sync button, and

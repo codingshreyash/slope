@@ -44,6 +44,7 @@ import { openAccessToken, sealAccessToken } from './token';
 import { applyClassification, type ClassificationSummary } from '@/lib/categories/apply';
 import { recordObservedSnapshots } from '@/lib/networth/service';
 import { detectSubscriptions, type DetectionSummary } from '@/lib/subscriptions/service';
+import { LOCK_SYNC, withAdvisoryLock } from '@/lib/db/lock';
 
 export { openAccessToken, sealAccessToken };
 
@@ -123,23 +124,47 @@ export async function linkItem(publicToken: string): Promise<{ plaidItemId: stri
  * after saying "always categorize this as Dining". At personal scale that is a
  * few hundred rows and costs nothing.
  */
-export async function syncAndClassify(
-  plaidItemId?: string,
-  { live = true }: { live?: boolean } = {},
-): Promise<{
+export interface SyncOutcome {
   results: SyncResult[];
   classification: ClassificationSummary;
   snapshots: number;
   subscriptions: DetectionSummary;
-}> {
-  const results = plaidItemId
-    ? [await syncItemById(plaidItemId, { live })]
-    : await syncAllItems({ live });
-  const snapshots = await recordObservedSnapshots();
-  const classification = await applyClassification();
-  // After classification, so category-based eligibility uses fresh categories.
-  const subs = await detectSubscriptions();
-  return { results, classification, snapshots, subscriptions: subs };
+}
+
+/**
+ * Raised when a sync is already running. The caller decides whether that is
+ * worth telling anyone about: a person who pressed Sync should hear it, the
+ * refresh on app open should not.
+ */
+export class SyncBusyError extends Error {
+  constructor() {
+    super('A sync is already running.');
+    this.name = 'SyncBusyError';
+  }
+}
+
+export async function syncAndClassify(
+  plaidItemId?: string,
+  { live = true }: { live?: boolean } = {},
+): Promise<SyncOutcome> {
+  /*
+   * One sync at a time, enforced by the database rather than by this process.
+   * See lib/db/lock.ts for what two concurrent runs do to the transaction
+   * cursor.
+   */
+  const outcome = await withAdvisoryLock(LOCK_SYNC, async () => {
+    const results = plaidItemId
+      ? [await syncItemById(plaidItemId, { live })]
+      : await syncAllItems({ live });
+    const snapshots = await recordObservedSnapshots();
+    const classification = await applyClassification();
+    // After classification, so category-based eligibility uses fresh categories.
+    const subs = await detectSubscriptions();
+    return { results, classification, snapshots, subscriptions: subs };
+  });
+
+  if (!outcome.ran) throw new SyncBusyError();
+  return outcome.result;
 }
 
 /**
