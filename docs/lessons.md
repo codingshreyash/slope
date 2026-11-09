@@ -41,3 +41,29 @@ available. Not in a batch later, when all that survives is the diff.
   unread. The comment in SwipeTabs claimed the prefetch kept a swipe from
   waiting; it never did. Prove a cache is used by counting server round-trips,
   not by reading the call that was supposed to fill it.
+- **A route group's `not-found.tsx` does not catch a bad URL.** It only covers a
+  `notFound()` thrown by a screen inside the group; an address matching no route
+  needs `app/not-found.tsx` at the root. The redesigned 404 was invisible for
+  exactly this reason, and a screenshot — not a typecheck — is what caught it.
+- **Typecheck and lint cannot see the server/client boundary.** Passing a function
+  (`buildHref`) to a client component compiles, lints, and fails at request time.
+  The dev server's log is the only place that says so; read it after wiring a
+  client component, not just the screenshot.
+- **A `<select>` sizes itself to its widest option.** A control reading "All
+  accounts" was as wide as "Sapphire Preferred" and ran off a 390px row. Give the
+  wrapper the width and the select `w-full`.
+- **`position: absolute` with no positioned ancestor resolves against the viewport,
+  not the document.** Pinning fixed chrome for a full-page screenshot needs
+  `body { position: relative }` too, or it lands 844px down a 1071px page.
+- **A design mock's numbers are not arithmetic.** The hand-off's In/Out bars scale
+  to income, which drew $502 of hatch under a label reading $1,165. Copy the
+  design's intent and recompute its figures; where the two disagree, the figure
+  wins.
+- **Describe the calculation you actually perform.** "At your usual daily pace"
+  describes straight-line extrapolation; the projection divides month-to-date by
+  the median share of a month spent by this day. Surface the inputs a sentence
+  needs rather than letting the copy drift from the code.
+- **A threshold written for one surface will be wrong on another.** The 45-day
+  price-change window exists to stop Home nagging about old news; reused on the
+  Subscriptions screen it hid a real price rise. Scope a rule to the question it
+  was written for.
