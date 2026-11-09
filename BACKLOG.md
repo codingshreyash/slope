@@ -73,7 +73,7 @@ Screenshot Home with a partial item.
 
 ---
 
-### 3. ✅ No CI — nothing runs the suite but you
+### 3. ⚠️ No CI — nothing runs the suite but you (shipped, not yet proven)
 `dx`
 
 **Why.** There is no `.github/` directory. 640 tests, a typecheck and a lint
@@ -88,6 +88,12 @@ container, and fails the check on any error.
 
 **Verify.** Push a branch with a deliberately broken test and confirm the
 check goes red.
+
+**Status.** The workflow is committed and valid, but GitHub has never started
+it: every run is `startup_failure` at 0s and the Actions API reports
+`total_count: 0` workflows registered. Repository settings have Actions
+enabled, so the likely cause is account-level — a private repo drawing on a
+minutes quota. Needs checking before this can be ticked.
 
 **Size** S · **Priority** P0
 

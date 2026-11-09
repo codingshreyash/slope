@@ -31,6 +31,9 @@ out in 10000ms`) rather than an assertion:
 - run 1 — `classification > can be undone`, `plaid-sync > updates a modified transaction in place`
 - run 2 — same two files, different tests
 - run 3 (forks pool) — `plaid-sync > clears the error once reconnected`, `import > does not double the totals`
+- run 4, the final one — `import > imports an uncertain row when the owner opts in` (54s), `session > prunes only what has actually expired` (88s)
+
+Four runs, four different pairs, every one a timeout.
 
 The controlling evidence that this is not my code: **I ran the suite on a
 stashed working tree, before any of my changes, and it failed the same way** —
@@ -101,9 +104,10 @@ where the global CSS rule cannot reach it.
 
 `pnpm typecheck` and `pnpm lint`: **clean**, re-run after every item.
 
-`pnpm test`: the last full run before the final one was **677 of 679 passing**,
-with the two failures being load-induced timeouts as described above. 46 new
-tests were added across 7 new files, and every one of them passed on its own:
+`pnpm test`: the final run was **679 of 681 passing**, the two failures being
+load-induced timeouts as described above (54s and 88s on tests that take
+milliseconds). 46 new tests were added across 9 new files, and every one of
+them passed on its own:
 
 - `tests/sync-lock.test.ts` (3) — including the concurrency case that caught my
   own broken first implementation
@@ -119,8 +123,27 @@ tests were added across 7 new files, and every one of them passed on its own:
 **Please run `pnpm test` yourself on a quiet machine before merging.** I am
 confident in the typecheck and lint results and in every test I ran in
 isolation; I am not able to say "the full suite is green" and will not claim
-it. CI will say so definitively on the first push, which is one reason item 3
-went first.
+it.
+
+### CI does not run on this repository yet
+
+Item 3's workflow is committed and its YAML is valid, but **it has never
+started**. Every run ends in `startup_failure` after 0s, and
+`GET /repos/codingshreyash/slope/actions/workflows` returns
+`total_count: 0` — GitHub has not registered the workflow at all. I
+simplified it to a minimal form and pushed again with the same result, so it
+is not the file.
+
+Actions is enabled in the repository settings
+(`{"enabled":true,"allowed_actions":"all"}`), which leaves the account side:
+this is a **private** repo on a user account, and Actions on private repos
+draws on a minutes quota that has to be available and billed. I could not read
+the billing endpoint — the token lacks the `user` scope — so I could not
+confirm it.
+
+**This is the first thing to check in the morning.** Until it does start, the
+"CI will settle it" assurance above is not available, and item 3 is shipped but
+unproven. I have marked it that way in the backlog rather than ticked.
 
 ## Not attempted, and why
 
