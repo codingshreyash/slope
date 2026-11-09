@@ -71,7 +71,7 @@ Screenshot Home with a partial item.
 
 ---
 
-### 3. No CI — nothing runs the suite but you
+### 3. ✅ No CI — nothing runs the suite but you
 `dx`
 
 **Why.** There is no `.github/` directory. 640 tests, a typecheck and a lint
@@ -111,7 +111,7 @@ a desktop viewport; screenshot each focused state.
 
 ---
 
-### 5. Component tests cannot run even if written
+### 5. ✅ Component tests cannot run even if written
 `dx`
 
 **Why.** `vitest.config.mts` sets `include: ['src/**/*.test.ts',

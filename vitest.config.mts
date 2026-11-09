@@ -1,7 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
+  plugins: [react()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -9,8 +11,18 @@ export default defineConfig({
     },
   },
   test: {
+    /*
+     * Node by default — almost everything here is a pure function over money
+     * and dates, and a DOM would only slow it down. A component test opts in
+     * with `// @vitest-environment jsdom` at the top of its file.
+     */
     environment: 'node',
-    include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
+    /*
+     * `.tsx` is included deliberately. It was not, and a component test could
+     * be written, committed and never collected: no error, no warning, a green
+     * run. Every client component was untested for that reason.
+     */
+    include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
     setupFiles: ['./tests/setup.ts'],
     /*
      * Integration tests share one Postgres database and truncate between
