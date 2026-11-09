@@ -1,6 +1,10 @@
-# Phase 1 verification runbook
+# Verifying a new institution
 
-Phase 1 is only complete once it has run against a real institution. The
+Written when Plaid was first wired up, and kept because the checks are the
+ones worth running whenever a new institution is connected — a bank that
+behaves unlike the others is the normal case, not the exception.
+
+A connection is only proven once it has run against the real thing. The
 automated suite proves the logic; this proves the integration. Work through it
 in order and write down what you find — including discrepancies. A recorded
 discrepancy is worth more than a clean checklist that hid one.
@@ -90,7 +94,7 @@ Check specifically:
 
 ## 5. Sync twice and confirm no duplicates
 
-This is the Phase 1 acceptance test.
+This is the acceptance test.
 
 1. Note the transaction count:
 
@@ -153,15 +157,15 @@ duplicated.
 **Expect:** no access tokens, no balances, no merchant names, no connection
 strings. Errors should name a code and nothing else.
 
-## What Phase 1 does not do
+## What this does not cover
 
 Deliberately absent, and not a gap to report:
 
 - **Webhooks.** `/transactions/sync` with a stored cursor makes them
   unnecessary for a manually-synced personal deployment. Adding one would mean
   a public endpoint, JWT verification, and a replay window — real attack
-  surface for no capability Phase 1 needs.
-- **Scheduled sync.** Also Phase 2+, for the same reason.
+  surface for no capability Slope needs.
+- **Scheduled sync.** Covered by the daily cron, not by this.
 - **Slope's own categories, rules, splits, transfer detection, net worth,
   returns.** Phases 2 and 5.
 
