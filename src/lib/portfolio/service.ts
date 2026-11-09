@@ -30,6 +30,7 @@ export interface HoldingRow {
   id: string;
   accountId: string;
   accountName: string;
+  accountMask: string | null;
   institutionName: string;
   ticker: string | null;
   name: string | null;
@@ -41,6 +42,7 @@ export interface HoldingRow {
 export interface PortfolioAccount {
   id: string;
   name: string;
+  mask: string | null;
   institutionName: string;
   value: Money | null;
   contributions: Money;
@@ -91,6 +93,17 @@ export interface PortfolioView {
   windowDays: number;
   /** Complete daily valuations in the window, for the chart. */
   series: { date: FinancialDate; value: string }[];
+  /**
+   * "What you put in": the opening valuation plus every contribution and
+   * withdrawal since, carried forward day by day.
+   *
+   * Drawn under the value line, the gap between the two is market gain — the
+   * one reading that makes a deposit visibly not a return. It starts at the
+   * opening value rather than at zero because everything before the window is
+   * already inside that figure; starting at zero would draw the whole
+   * portfolio as though it had been contributed during the window.
+   */
+  contributionSeries: { date: FinancialDate; value: string }[];
 }
 
 /**
@@ -129,6 +142,7 @@ export async function getPortfolio(
     id: r.holding.id,
     accountId: r.account.id,
     accountName: r.account.name,
+    accountMask: r.account.mask,
     institutionName: r.institution.name,
     ticker: r.security.ticker,
     name: r.security.name,
@@ -279,6 +293,21 @@ export async function getPortfolio(
 
   const opening = valuations[0] ?? null;
   const closing = valuations[valuations.length - 1] ?? null;
+
+  const contributionSeries = (() => {
+    if (!opening) return [];
+    let cumulative = 0n;
+    let next = 0;
+    return valuations.map((v) => {
+      while (next < flowsInWindow.length && flowsInWindow[next].date <= v.date) {
+        // Contributions are stored positive and withdrawals negative, so the
+        // running total is net money added without special-casing either.
+        cumulative += flowsInWindow[next].amount;
+        next += 1;
+      }
+      return { date: v.date, value: (opening.value + cumulative).toString() };
+    });
+  })();
   const gain =
     opening && closing && valuations.length >= 2
       ? investmentReturn({
@@ -359,6 +388,7 @@ export async function getPortfolio(
     return {
       id,
       name: accountHoldings[0].accountName,
+      mask: accountHoldings[0].accountMask,
       institutionName: accountHoldings[0].institutionName,
       value: balanceByAccount.get(id) ?? null,
       contributions: {
@@ -401,6 +431,7 @@ export async function getPortfolio(
     gain: gain === null ? null : { minor: gain, currency },
     windowDays,
     series: valuations.map((v) => ({ date: v.date, value: v.value.toString() })),
+    contributionSeries,
   };
 }
 

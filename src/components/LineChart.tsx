@@ -153,7 +153,12 @@ export function LineChart({
       cursor.setUTCMonth(cursor.getUTCMonth() + 1);
     }
 
-    return { coords, segments, bridges, stepped, ticks, min, max, toY };
+    const contributionEnd =
+      contributions && contributions.length > 0
+        ? { y: toY(BigInt(contributions[contributions.length - 1].value)), value: BigInt(contributions[contributions.length - 1].value) }
+        : null;
+
+    return { coords, segments, bridges, stepped, ticks, min, max, toY, contributionEnd };
   }, [points, contributions]);
 
   const read = useCallback(
@@ -356,6 +361,22 @@ export function LineChart({
           {b.days} {b.days === 1 ? 'day' : 'days'} unrecorded
         </span>
       ))}
+
+      {/*
+        The contribution line is the only thing on the chart that needs saying
+        in words: without it the dashed line is just a second trend, and the
+        gap between the two — which is the entire point — reads as noise.
+      */}
+      {geo.contributionEnd && (
+        <span
+          aria-hidden
+          className="absolute right-0 text-[10px] text-text-muted"
+          data-money
+          style={{ top: toTop(geo.contributionEnd.y) - 14 }}
+        >
+          put in {formatAxis({ minor: geo.contributionEnd.value, currency })}
+        </span>
+      )}
 
       {extremes && (
         <>
