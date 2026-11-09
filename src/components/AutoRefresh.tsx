@@ -17,6 +17,11 @@ import { useRouter } from 'next/navigation';
  *
  * Renders nothing in the steady state. The age of the data is Home's line to
  * say, and saying it twice on one screen would be worse than not saying it.
+ *
+ * Checked on load and again whenever the page becomes visible. iOS commonly
+ * restores a backgrounded PWA rather than reloading it, so coming back after
+ * hours would otherwise show whatever was there, with the "Updated 4h ago"
+ * line as the only hint — which is the situation this exists to remove.
  */
 
 /*
@@ -36,6 +41,11 @@ import { useRouter } from 'next/navigation';
 let inFlight: Promise<boolean> | null = null;
 
 function refreshOnce(): Promise<boolean> {
+  /*
+   * Cleared when it settles, so a later visibility change can start a new one.
+   * Held while in flight, so two triggers cannot both fire a sync — which is
+   * the loop this guard was introduced to stop.
+   */
   inFlight ??= fetch('/api/plaid/sync', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -43,7 +53,10 @@ function refreshOnce(): Promise<boolean> {
     body: JSON.stringify({ live: false }),
   })
     .then((response) => response.ok)
-    .catch(() => false);
+    .catch(() => false)
+    .finally(() => {
+      inFlight = null;
+    });
   return inFlight;
 }
 
@@ -59,22 +72,30 @@ export function AutoRefresh({
   const [state, setState] = useState<'idle' | 'syncing' | 'failed'>('idle');
 
   useEffect(() => {
-    const syncedMs = lastSyncedAt ? Date.parse(lastSyncedAt) : null;
-    const stale = syncedMs === null || Date.now() - syncedMs > staleAfterMinutes * 60_000;
-    if (!stale) return;
-
     let cancelled = false;
 
-    void (async () => {
+    const refreshIfStale = async () => {
+      const syncedMs = lastSyncedAt ? Date.parse(lastSyncedAt) : null;
+      const stale = syncedMs === null || Date.now() - syncedMs > staleAfterMinutes * 60_000;
+      if (!stale) return;
+
       setState('syncing');
       const ok = await refreshOnce();
       if (cancelled) return;
       setState(ok ? 'idle' : 'failed');
       if (ok) router.refresh();
-    })();
+    };
+
+    void refreshIfStale();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshIfStale();
+    };
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [lastSyncedAt, staleAfterMinutes, router]);
 
