@@ -11,13 +11,14 @@
 import 'server-only';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { categories, institutions, plaidItems, transactions, users } from '@/db/schema';
+import { accounts, categories, institutions, plaidItems, transactions, users } from '@/db/schema';
 import { format } from '@/lib/money';
 import { daysBetween, todayInTimeZone, type FinancialDate } from '@/lib/dates';
 import { env } from '@/lib/env';
 import { formatDay } from '@/lib/format';
 import { cashFlowTrajectory } from '@/lib/notifications/evaluate';
 import { listSplitCandidates } from '@/lib/categories/split-candidates';
+import { isUnclaimed } from '@/lib/auth/session';
 import type { CashFlowView } from '@/lib/cashflow/service';
 import type { SubscriptionView } from '@/lib/subscriptions/service';
 
@@ -28,6 +29,22 @@ export interface Insight {
   title: string;
   detail: string;
   href: string;
+  /**
+   * How many things this row stands for, shown hard right and summed into
+   * Home's "Review n". Absent where the row is a state rather than a queue —
+   * an unprotected sign-in is one fact, not four of them, and giving it a
+   * count would inflate a number the owner reads as "things to work through".
+   */
+  count?: number;
+  /** A one-line action rendered in place of a count. */
+  action?: { label: string; href: string };
+  /** Laptop-only rows: the phone surfaces these elsewhere. */
+  wideOnly?: boolean;
+}
+
+/** What Home's "Review n" counts: the queue, not the states. */
+export function reviewCount(insights: readonly Insight[]): number {
+  return insights.reduce((total, insight) => total + (insight.count ?? 0), 0);
 }
 
 /** A price change stays worth mentioning for about a billing cycle and a half. */
@@ -48,18 +65,24 @@ export interface SyncStatus {
   connections: number;
   /** Connections that cannot currently update. */
   unhealthy: number;
+  /** Accounts across every connection, for Home's "n accounts, all synced". */
+  accounts: number;
 }
 
 export async function getSyncStatus(): Promise<SyncStatus> {
-  const [row] = await db
-    .select({
-      last: sql<Date | null>`min(${plaidItems.lastSuccessfulSync})`,
-      neverSynced: sql<number>`count(*) filter (where ${plaidItems.lastSuccessfulSync} is null)::int`,
-      n: sql<number>`count(*)::int`,
-      unhealthy: sql<number>`count(*) filter (where ${plaidItems.status} <> 'active')::int`,
-    })
-    .from(plaidItems);
+  const [[row], [accountRow]] = await Promise.all([
+    db
+      .select({
+        last: sql<Date | null>`min(${plaidItems.lastSuccessfulSync})`,
+        neverSynced: sql<number>`count(*) filter (where ${plaidItems.lastSuccessfulSync} is null)::int`,
+        n: sql<number>`count(*)::int`,
+        unhealthy: sql<number>`count(*) filter (where ${plaidItems.status} <> 'active')::int`,
+      })
+      .from(plaidItems),
+    db.select({ n: sql<number>`count(*)::int` }).from(accounts),
+  ]);
   return {
+    accounts: accountRow?.n ?? 0,
     // A connection that has never synced makes "updated" untrue of the page,
     // whatever the others report. min() ignores nulls, so it is checked here.
     lastSynced: row?.last && !row.neverSynced ? new Date(row.last) : null,
@@ -174,10 +197,11 @@ export async function getInsights(opts: {
   } else if (toSplit.length > 1) {
     insights.push({
       key: 'split',
-      tone: 'info',
-      title: `${toSplit.length} meals over $100 to split?`,
-      detail: 'If others owe you part, only your share counts as spending.',
+      tone: 'attention',
+      title: `Split ${toSplit.length} meals over $100?`,
+      detail: 'Only your share counts as spending.',
       href: '/transactions?filter=split',
+      count: toSplit.length,
     });
   }
 
@@ -191,9 +215,28 @@ export async function getInsights(opts: {
     insights.push({
       key: 'uncategorized',
       tone: 'info',
-      title: `${uncategorized.n} transaction${uncategorized.n === 1 ? '' : 's'} to categorize`,
-      detail: 'Left out of cash flow until you say what they are.',
+      title: `Categorize ${uncategorized.n} transaction${uncategorized.n === 1 ? '' : 's'}`,
+      detail: 'Left out of cash flow until you do.',
       href: '/transactions?filter=uncategorized',
+      count: uncategorized.n,
+    });
+  }
+
+  /*
+   * An unprotected deployment belongs on Home, not only in Settings: it is the
+   * one thing here that is about the data being readable by anyone who finds
+   * the address. Laptop-only because the phone already says it twice, on More
+   * and on Settings, and a third time on a 390px screen is nagging.
+   */
+  if (await isUnclaimed()) {
+    insights.push({
+      key: 'no-passkey',
+      tone: 'attention',
+      title: "Sign-in isn't protected yet",
+      detail: 'Anyone who reaches this address can open Slope.',
+      href: '/settings',
+      action: { label: 'Add passkey', href: '/setup' },
+      wideOnly: true,
     });
   }
 
@@ -203,4 +246,34 @@ export async function getInsights(opts: {
 /** The financial day an instant fell on, in the deployment's time zone. */
 function isoDate(instant: Date): FinancialDate {
   return todayInTimeZone(env().SLOPE_TZ, instant);
+}
+
+/**
+ * The few figures the app shell itself needs: the review badge beside
+ * Transactions and the attention dot beside Settings.
+ *
+ * Deliberately not `getInsights`. The shell renders on every screen, and
+ * getInsights pulls the whole cash-flow view and the subscription list to
+ * decide whether to mention a trajectory or a price change — none of which
+ * the sidebar shows. These are two cheap counts instead.
+ */
+export async function getShellStatus(): Promise<{
+  needsReview: number;
+  securityNeedsAttention: boolean;
+}> {
+  const today = todayInTimeZone(env().SLOPE_TZ);
+  const [toSplit, uncategorizedRows, unclaimed] = await Promise.all([
+    listSplitCandidates(today),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(transactions)
+      .innerJoin(categories, eq(categories.id, transactions.categoryId))
+      .where(eq(categories.kind, 'uncategorized')),
+    isUnclaimed(),
+  ]);
+
+  return {
+    needsReview: toSplit.length + (uncategorizedRows[0]?.n ?? 0),
+    securityNeedsAttention: unclaimed,
+  };
 }

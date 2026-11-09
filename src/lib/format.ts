@@ -119,3 +119,28 @@ export function accountKind(type: string, subtype: string | null): string {
   };
   return byType[type] ?? 'Account';
 }
+
+/**
+ * "Mon, Nov 9" — the dateline above Home's hero.
+ *
+ * The weekday earns its place on a screen opened most days: it is how someone
+ * checks at a glance that they are looking at today and not at a tab left
+ * open since Friday.
+ */
+export function formatWeekdayDay(date: FinancialDate, today?: FinancialDate): string {
+  const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    weekday: 'short',
+    timeZone: 'UTC',
+  });
+  return `${weekday}, ${formatDay(date, today)}`;
+}
+
+/** "Monday, November 9" — the same dateline where there is room for it. */
+export function formatWeekdayDayLong(date: FinancialDate): string {
+  const { m, d } = parts(date);
+  const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    weekday: 'long',
+    timeZone: 'UTC',
+  });
+  return `${weekday}, ${MONTHS_LONG[m]} ${d}`;
+}

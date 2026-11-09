@@ -118,7 +118,23 @@ export function median(values: readonly Money[], currency: string): Money {
 }
 
 export type Projection =
-  | { status: 'ok'; projected: Money; basis: 'profile' }
+  | {
+      status: 'ok';
+      projected: Money;
+      basis: 'profile';
+      /**
+       * The share of a whole month's spending that has typically landed by
+       * this day of the month — the divisor the projection actually used.
+       *
+       * Surfaced so a screen can state the method rather than describe some
+       * other one: "at your usual daily pace" would be a plain lie about a
+       * figure that is deliberately not a straight-line extrapolation.
+       */
+      shareByNow: number;
+      /** How many complete months that median was taken across. */
+      monthsUsed: number;
+      dayOfMonth: number;
+    }
   | { status: 'unavailable'; reason: string };
 
 /** Minimum complete months before a within-month shape means anything. */
@@ -205,5 +221,12 @@ export function projectMonthEnd(opts: {
     BigInt(Math.round(fraction * 1_000_000)),
   );
 
-  return { status: 'ok', projected: { minor: scaled.minor, currency }, basis: 'profile' };
+  return {
+    status: 'ok',
+    projected: { minor: scaled.minor, currency },
+    basis: 'profile',
+    shareByNow: fraction,
+    monthsUsed: fractions.length,
+    dayOfMonth,
+  };
 }

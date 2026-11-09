@@ -155,6 +155,22 @@
 }
 
 @layer base {
+  /*
+   * Safe-area insets behind custom properties rather than used inline.
+   *
+   * The hand-off's phone artboards start their content 58px down, which is a
+   * status bar plus a gutter — the mock draws the whole screen, not the area
+   * below the clock. Written as a bare env() that reads 0px in a desktop
+   * browser, every phone screen would sit 47px higher than its target and no
+   * screenshot would ever line up. Indirecting through a variable lets a
+   * screenshot run emulate a device's insets, and leaves the device itself
+   * reading its real ones.
+   */
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
   html {
     color-scheme: dark;
     background-color: var(--color-bg);

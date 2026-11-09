@@ -7,37 +7,53 @@ import type { RangeKey } from '@/lib/networth/series';
  *
  * Rendered only when there is a choice: a single button that cannot change
  * anything is noise.
+ *
+ * Tabs size to their labels rather than splitting the width. Stretched to
+ * full width they read as five equal destinations; at their natural size they
+ * read as what they are, a small control sitting under a chart.
  */
 export function RangeTabs({
   ranges,
   current,
   basePath,
+  className = '',
 }: {
   ranges: readonly RangeKey[];
   current: RangeKey;
   basePath: string;
+  className?: string;
 }) {
   if (ranges.length <= 1) return null;
   return (
-    <nav className="flex gap-1" aria-label="Time range">
-      {ranges.map((key) => (
-        <Link
-          key={key}
-          href={`${basePath}?range=${key}`}
-          scroll={false}
-          replace
-          aria-current={key === current ? 'page' : undefined}
-          className={`flex h-9 flex-1 items-center justify-center rounded-lg text-[13px] font-medium transition-colors ${
-            key === current
-              ? 'bg-card-active text-text'
-              : 'text-text-muted hover:text-text-secondary active:bg-card'
-          }`}
-        >
-          {key}
-        </Link>
-      ))}
-    </nav>
+    <div role="tablist" aria-label="Range" className={`flex gap-0.5 ${className}`}>
+      {ranges.map((key) => {
+        const selected = key === current;
+        return (
+          <Link
+            key={key}
+            href={`${basePath}?range=${key}`}
+            scroll={false}
+            replace
+            role="tab"
+            aria-selected={selected}
+            className={`flex h-7 items-center rounded-control px-2.5 text-secondary font-medium transition-colors ${
+              selected ? 'bg-control text-text' : 'text-text-muted hover:text-text-secondary'
+            }`}
+          >
+            {rangeLabel(key)}
+          </Link>
+        );
+      })}
+    </div>
   );
+}
+
+/**
+ * The key as a label. Sentence case everywhere, so "ALL" is written "All";
+ * YTD stays capitalised because it is an initialism, not a shout.
+ */
+export function rangeLabel(range: RangeKey): string {
+  return range === 'ALL' ? 'All' : range;
 }
 
 /** What a range means in words, for the line under a headline number. */

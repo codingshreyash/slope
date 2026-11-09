@@ -335,3 +335,34 @@ function insertFraction(formatted: string, fracDigits: string, locale: string): 
     formatted.slice(0, lastDigit + 1) + decimalSep + fracDigits + formatted.slice(lastDigit + 1)
   );
 }
+
+/**
+ * A chart axis label: "$185k", "$1.2M", "$940".
+ *
+ * Display-only, like `format` and `ratio` — the y extremes beside a chart are
+ * a sense of scale, not a figure to reconcile against, and four significant
+ * digits at the edge of a 342-unit drawing would be read as precision the
+ * label does not have. Rounding is done on the exact integer all the same.
+ */
+export function formatAxis(a: Money, locale = 'en-US'): string {
+  const exp = exponentOf(a.currency);
+  const unit = 10n ** BigInt(exp);
+  const neg = a.minor < 0n;
+  const magnitude = neg ? -a.minor : a.minor;
+  const symbol =
+    new Intl.NumberFormat(locale, { style: 'currency', currency: a.currency })
+      .formatToParts(0)
+      .find((p) => p.type === 'currency')?.value ?? a.currency;
+  const sign = neg ? '−' : '';
+
+  if (magnitude >= 1_000_000n * unit) {
+    const step = 100_000n * unit; // tenths of a million
+    const tenths = (magnitude + step / 2n) / step;
+    return `${sign}${symbol}${tenths / 10n}.${tenths % 10n}M`;
+  }
+  if (magnitude >= 1_000n * unit) {
+    const step = 1_000n * unit;
+    return `${sign}${symbol}${(magnitude + step / 2n) / step}k`;
+  }
+  return format({ minor: a.minor, currency: a.currency }, { compactCents: true, locale });
+}
