@@ -143,7 +143,7 @@ file; one real component test passes.
 
 ## P1
 
-### 6. Classification writes one row at a time
+### 6. ✅ Classification writes one row at a time
 `performance`
 
 **Why.** `applyClassification` loops every transaction and issues a separate
