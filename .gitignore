@@ -46,6 +46,8 @@ next-env.d.ts
 !.env.example
 coverage/
 *.local
+# No longer written here (see scripts/backup.mts), but an existing dump
+# must never become a commit.
 backups/
 
 # Agent notes are kept local, not committed. Next 16 also generates these on

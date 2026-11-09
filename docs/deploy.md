@@ -165,3 +165,11 @@ Credentials from the old domain are left alone and keep working there.
   the button and is waiting for a current number, so it pays the full cost. If
   Vercel's plan ever caps below that, sync one institution per request rather
   than silently falling back to cached figures on a screen that says otherwise.
+
+## Where backups go
+
+`pnpm backup` writes to `~/.slope-backups` — outside the repository, mode
+0700. A dump is every balance and every transaction in one readable file, and
+inside the working tree it is one `git add -f`, one editor search or one
+folder sync away from somewhere it should not be; `.gitignore` only prevents
+the first of those. Set `SLOPE_BACKUP_DIR` to put it elsewhere.

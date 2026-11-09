@@ -302,7 +302,7 @@ assert bounded.
 
 ## P2
 
-### 14. `backups/` holds a 3 MB production dump inside the working tree
+### 14. ✅ `backups/` holds a 3 MB production dump inside the working tree
 `correctness` · `security`
 
 **Why.** `backups/prod-20261003-1129.sql` is a full dump of real financial
