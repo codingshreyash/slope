@@ -109,7 +109,7 @@ export function AutoRefresh({
   return (
     <p
       aria-live="polite"
-      className={`mb-3 px-1 text-label ${state === 'failed' ? 'text-negative' : 'text-text-muted'}`}
+      className={`mb-3 text-meta ${state === 'failed' ? 'text-negative' : 'text-text-muted'}`}
     >
       {state === 'syncing' ? 'Updating…' : 'Could not refresh. These figures are older.'}
     </p>
