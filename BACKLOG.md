@@ -194,7 +194,7 @@ it must stay green, plus a timing assertion on a 500-row page.
 
 ---
 
-### 9. The chart cannot be read without a pointer
+### 9. ✅ The chart cannot be read without a pointer
 `correctness` · `a11y`
 
 **Why.** `TrajectoryChart` exposes values only through pointer scrubbing; no
