@@ -48,6 +48,15 @@ import { LOCK_SYNC, withAdvisoryLock } from '@/lib/db/lock';
 
 export { openAccessToken, sealAccessToken };
 
+/**
+ * How many institutions to sync at once.
+ *
+ * Each is mostly network wait, so this is about not overwhelming the database
+ * pool with concurrent writers rather than about CPU. Four covers the common
+ * case in one round.
+ */
+const SYNC_CONCURRENCY = 4;
+
 export interface SyncResult {
   itemId: string;
   institutionName: string;
@@ -177,34 +186,64 @@ export async function syncAndClassify(
  */
 export async function syncAllItems({ live = true } = {}): Promise<SyncResult[]> {
   const items = await db.select().from(plaidItems);
-  const results: SyncResult[] = [];
 
-  for (const item of items) {
-    try {
-      results.push(await syncItem(item, { live }));
-    } catch (error) {
-      const [institution] = await db
-        .select()
-        .from(institutions)
-        .where(eq(institutions.id, item.institutionId))
-        .limit(1);
+  /*
+   * Institutions are synced together, not one after another.
+   *
+   * Each one is mostly waiting on a different company's servers, and serially
+   * that wait is the whole runtime: four institutions at around seven seconds
+   * each used most of the daily job's budget, which is why the cron was moved
+   * to cached balances rather than made faster. Now the slowest institution
+   * sets the pace instead of the sum of all of them.
+   *
+   * Bounded rather than unbounded: the database pool is small — one connection
+   * in production — and every item writes as it goes, so letting twenty
+   * institutions start at once would queue them on the pool instead of the
+   * network and lose the point.
+   */
+  const results: SyncResult[] = new Array(items.length);
+  let next = 0;
 
-      results.push({
-        itemId: item.id,
-        institutionName: institution?.name ?? 'Unknown institution',
-        accountsSynced: 0,
-        transactionsAdded: 0,
-        transactionsUpdated: 0,
-        transactionsRemoved: 0,
-        holdingsSynced: 0,
-        cashFlowsSynced: 0,
-        skipped: [],
-        warnings: [],
-        failed: describeFailure(error),
-      });
+  const worker = async () => {
+    for (;;) {
+      const index = next++;
+      const item = items[index];
+      if (!item) return;
+
+      try {
+        results[index] = await syncItem(item, { live });
+      } catch (error) {
+        // One institution having a bad day must not blind the owner to the
+        // rest, which is the same promise the serial version made.
+        const [institution] = await db
+          .select()
+          .from(institutions)
+          .where(eq(institutions.id, item.institutionId))
+          .limit(1);
+
+        results[index] = {
+          itemId: item.id,
+          institutionName: institution?.name ?? 'Unknown institution',
+          accountsSynced: 0,
+          transactionsAdded: 0,
+          transactionsUpdated: 0,
+          transactionsRemoved: 0,
+          holdingsSynced: 0,
+          cashFlowsSynced: 0,
+          skipped: [],
+          warnings: [],
+          failed: describeFailure(error),
+        };
+      }
     }
-  }
+  };
 
+  await Promise.all(
+    Array.from({ length: Math.min(SYNC_CONCURRENCY, items.length) }, worker),
+  );
+
+  // Order follows the item list, not completion, so the result reads the same
+  // way twice regardless of which institution happened to answer first.
   return results;
 }
 

@@ -164,7 +164,7 @@ before and after on a seeded ledger of 5,000 rows.
 
 ---
 
-### 7. Institutions sync serially
+### 7. ✅ Institutions sync serially
 `performance`
 
 **Why.** `syncAllItems` is a `for` loop that awaits each institution in turn.
