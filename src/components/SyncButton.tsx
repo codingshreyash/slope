@@ -21,7 +21,15 @@ interface SyncResult {
  * which institution could not be reached. The detailed counts are in the
  * response for anyone checking idempotency by hand.
  */
-export function SyncButton({ plaidItemId }: { plaidItemId?: string }) {
+export function SyncButton({
+  plaidItemId,
+  variant = 'link',
+  label = 'Sync now',
+}: {
+  plaidItemId?: string;
+  variant?: 'link' | 'outline';
+  label?: string;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,15 +75,19 @@ export function SyncButton({ plaidItemId }: { plaidItemId?: string }) {
         type="button"
         onClick={sync}
         disabled={busy}
-        className="inline-flex h-9 items-center rounded-full bg-card px-4 text-[13px] font-medium text-text transition-opacity active:opacity-70 disabled:opacity-60"
+        className={`${
+          variant === 'outline'
+            ? 'inline-flex h-8 items-center rounded-button border border-outline px-3 text-secondary font-medium text-text'
+            : 'text-body font-medium text-accent'
+        } transition-opacity active:opacity-70 disabled:opacity-60`}
       >
-        {busy ? 'Updating…' : 'Update now'}
+        {busy ? 'Syncing…' : label}
       </button>
       {summary && (
-        <p role="status" className="mt-2 text-[13px] text-text-muted">{summary}</p>
+        <p role="status" className="mt-2 text-secondary text-text-muted">{summary}</p>
       )}
       {error && (
-        <p role="alert" className="mt-2 text-[13px] text-negative">
+        <p role="alert" className="mt-2 text-secondary text-negative">
           {error}
         </p>
       )}

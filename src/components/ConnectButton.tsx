@@ -29,7 +29,11 @@ export function ConnectButton({
   /** Update mode with account selection — adds accounts to an existing link. */
   accountSelection?: boolean;
   label?: string;
-  variant?: 'primary' | 'secondary';
+  /**
+   * `link` is the hand-off's default for anything secondary — a text link,
+   * never a button. `outline` is the one bordered control on Accounts.
+   */
+  variant?: 'primary' | 'secondary' | 'outline' | 'link' | 'accent';
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -59,10 +63,14 @@ export function ConnectButton({
     }
   }
 
-  const classes =
-    variant === 'primary'
-      ? 'w-full rounded-lg bg-brand px-4 py-3 text-body font-medium text-on-brand'
-      : 'inline-flex h-9 items-center rounded-full bg-card-active px-4 text-[13px] font-medium text-text';
+  const classes = {
+    primary: 'w-full rounded-field bg-accent px-4 py-3 text-body font-medium text-on-accent',
+    outline:
+      'w-full rounded-block border border-outline px-4 py-3 text-body font-medium text-text',
+    secondary: 'inline-flex h-9 items-center rounded-button bg-control px-4 text-secondary font-medium text-text',
+    link: 'text-secondary font-medium text-accent',
+    accent: 'inline-flex h-8 items-center rounded-button bg-accent px-3 text-secondary font-medium text-on-accent',
+  }[variant];
 
   return (
     <div>
@@ -75,7 +83,7 @@ export function ConnectButton({
         {busy ? 'Connecting…' : label}
       </button>
       {error && (
-        <p role="alert" className="mt-2 text-[13px] text-negative">
+        <p role="alert" className="mt-2 text-secondary text-negative">
           {error}
         </p>
       )}
