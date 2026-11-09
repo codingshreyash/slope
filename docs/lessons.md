@@ -1,6 +1,15 @@
 # Lessons
 
-Bugs and traps that could recur. Short, and only what would be easy to repeat.
+Mistakes worth not repeating, and why they happened.
+
+**What belongs here.** A bug that was not obvious in hindsight — one where the
+code looked right, the types passed, or the test suite was green. The entry
+should say what was believed, what was actually true, and what would have
+caught it sooner. A fix that is merely tedious does not belong; a fix that
+changes how you would read similar code does.
+
+**When to add one.** After a correction, while the reasoning is still
+available. Not in a batch later, when all that survives is the diff.
 
 - **A liability's balance walks backwards the other way.** Credit balances are stored
   as a positive amount owed, so a purchase (Slope amount negative) *raises* the balance.
