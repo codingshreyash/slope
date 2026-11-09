@@ -183,7 +183,7 @@ assert under 4s.
 
 ---
 
-### 8. Transactions insert one at a time
+### 8. ✅ Transactions insert one at a time
 `performance`
 
 **Why.** `syncItemTransactions` awaits an `insert ... onConflictDoUpdate` per

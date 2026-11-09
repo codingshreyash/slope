@@ -57,6 +57,9 @@ export { openAccessToken, sealAccessToken };
  */
 const SYNC_CONCURRENCY = 4;
 
+/** Rows per statement. Postgres takes 65535 parameters; each row uses eleven. */
+const WRITE_CHUNK = 500;
+
 export interface SyncResult {
   itemId: string;
   institutionName: string;
@@ -462,58 +465,84 @@ async function syncItemTransactions(
       throw error;
     }
 
+    /*
+     * A page is written in one statement rather than one per transaction.
+     *
+     * A first sync pulling two years is thousands of sequential round trips
+     * otherwise, and each is a full network turn to the database for a row
+     * that was already in hand. `xmax = 0` still distinguishes an insert from
+     * an update, per row, inside the batch — which is what keeps the
+     * added/updated counts meaningful rather than approximate.
+     */
+    const rows = [];
+    const supersededPendingIds: string[] = [];
+
     for (const txn of [...page.added, ...page.modified]) {
       const accountId = byProviderId.get(txn.account_id);
       if (!accountId) continue; // Belongs to an account this Item no longer exposes.
 
       const normalized = normalizeTransaction(txn);
-
-      // A posted transaction supersedes the pending one it came from. Plaid
-      // also reports the pending id under `removed`, but relying on both means
-      // a missed removal notice cannot produce a double charge.
       if (normalized.providerPendingTransactionId) {
-        await db
-          .delete(transactions)
-          .where(
-            eq(transactions.providerTransactionId, normalized.providerPendingTransactionId),
-          );
+        supersededPendingIds.push(normalized.providerPendingTransactionId);
       }
 
-      const inserted = await db
+      rows.push({
+        accountId,
+        providerTransactionId: normalized.providerTransactionId,
+        providerPendingTransactionId: normalized.providerPendingTransactionId,
+        merchantName: normalized.merchantName,
+        originalDescription: normalized.originalDescription,
+        amount: normalized.amount,
+        currency: normalized.currency,
+        date: normalized.date,
+        pending: normalized.pending,
+        providerCategoryPrimary: normalized.providerCategoryPrimary,
+        providerCategoryDetailed: normalized.providerCategoryDetailed,
+      });
+    }
+
+    /*
+     * A posted transaction supersedes the pending one it came from. Plaid
+     * also reports the pending id under `removed`, but relying on both means
+     * a missed removal notice cannot produce a double charge. Done before the
+     * upsert, as it was per-row, so the posted row never coexists with its
+     * pending twin.
+     */
+    for (let i = 0; i < supersededPendingIds.length; i += WRITE_CHUNK) {
+      await db
+        .delete(transactions)
+        .where(
+          inArray(transactions.providerTransactionId, supersededPendingIds.slice(i, i + WRITE_CHUNK)),
+        );
+    }
+
+    for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
+      const chunk = rows.slice(i, i + WRITE_CHUNK);
+      const written = await db
         .insert(transactions)
-        .values({
-          accountId,
-          providerTransactionId: normalized.providerTransactionId,
-          providerPendingTransactionId: normalized.providerPendingTransactionId,
-          merchantName: normalized.merchantName,
-          originalDescription: normalized.originalDescription,
-          amount: normalized.amount,
-          currency: normalized.currency,
-          date: normalized.date,
-          pending: normalized.pending,
-          providerCategoryPrimary: normalized.providerCategoryPrimary,
-          providerCategoryDetailed: normalized.providerCategoryDetailed,
-        })
+        .values(chunk)
         .onConflictDoUpdate({
           target: transactions.providerTransactionId,
           set: {
-            accountId,
-            providerPendingTransactionId: normalized.providerPendingTransactionId,
-            merchantName: normalized.merchantName,
-            originalDescription: normalized.originalDescription,
-            amount: normalized.amount,
-            currency: normalized.currency,
-            date: normalized.date,
-            pending: normalized.pending,
-            providerCategoryPrimary: normalized.providerCategoryPrimary,
-            providerCategoryDetailed: normalized.providerCategoryDetailed,
+            accountId: raw`excluded.account_id`,
+            providerPendingTransactionId: raw`excluded.provider_pending_transaction_id`,
+            merchantName: raw`excluded.merchant_name`,
+            originalDescription: raw`excluded.original_description`,
+            amount: raw`excluded.amount`,
+            currency: raw`excluded.currency`,
+            date: raw`excluded.date`,
+            pending: raw`excluded.pending`,
+            providerCategoryPrimary: raw`excluded.provider_category_primary`,
+            providerCategoryDetailed: raw`excluded.provider_category_detailed`,
             updatedAt: new Date(),
           },
         })
         .returning({ inserted: raw<boolean>`(xmax = 0)` });
 
-      if (inserted[0]?.inserted) counts.added += 1;
-      else counts.updated += 1;
+      for (const row of written) {
+        if (row.inserted) counts.added += 1;
+        else counts.updated += 1;
+      }
     }
 
     if (page.removed.length > 0) {
