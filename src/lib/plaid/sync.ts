@@ -327,12 +327,21 @@ export async function syncItem(
     }
   }
 
+  /*
+   * `lastSuccessfulSync` means every product that was attempted came back, not
+   * merely that the call returned. Home reads this to say "Updated just now",
+   * and an institution whose transactions failed while its balances succeeded
+   * used to report as fully current — the one case the freshness line exists
+   * to catch. A product the institution does not offer is absence, not
+   * failure, so `skipped` does not count against it.
+   */
+  const partial = result.warnings.length > 0;
   await db
     .update(plaidItems)
     .set({
       status: 'active',
       errorCode: null,
-      lastSuccessfulSync: new Date(),
+      ...(partial ? {} : { lastSuccessfulSync: new Date() }),
       updatedAt: new Date(),
     })
     .where(eq(plaidItems.id, item.id));

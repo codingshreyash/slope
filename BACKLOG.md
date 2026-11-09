@@ -46,7 +46,7 @@ the final cursor is the last page's. `pnpm test`.
 
 ---
 
-### 2. A partly failed sync still reports a clean one
+### 2. ✅ A partly failed sync still reports a clean one
 `correctness` · `ux`
 
 **Why.** `syncItem` catches per-product failures into `result.warnings` and then
