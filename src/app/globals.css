@@ -19,8 +19,6 @@
   --color-text-muted: #71717a;
 
   --color-brand: #7c6cf2;
-  --color-brand-from: #6366f1;
-  --color-brand-to: #8b7cf6;
   /*
    * Foreground for anything sitting ON a brand surface, so contrast is a
    * token decision rather than a per-component guess.
@@ -119,10 +117,6 @@
  * `@layer utilities { .foo {} }` block is silently dropped, which is how the
  * content gutter previously collapsed to zero.
  */
-@utility safe-top {
-  padding-top: env(safe-area-inset-top);
-}
-
 @utility safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }
