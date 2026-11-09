@@ -21,6 +21,7 @@ import {
   type SessionState,
 } from './session-core';
 
+/** Exported so a test can forge and clear it. */
 export const SESSION_COOKIE = 'slope_session';
 
 /** Is this deployment claimable from the domain Slope is being served on? */

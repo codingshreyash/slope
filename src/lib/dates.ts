@@ -52,14 +52,6 @@ export function daysBetween(a: FinancialDate, b: FinancialDate): number {
   );
 }
 
-export function minDate(a: FinancialDate, b: FinancialDate): FinancialDate {
-  return a <= b ? a : b;
-}
-
-export function maxDate(a: FinancialDate, b: FinancialDate): FinancialDate {
-  return a >= b ? a : b;
-}
-
 /** First and last day of the month containing `date`. */
 export function monthBounds(date: FinancialDate): { start: FinancialDate; end: FinancialDate } {
   assertFinancialDate(date);

@@ -28,6 +28,7 @@ import { db } from '@/db';
 import { users, webauthnChallenges, webauthnCredentials } from '@/db/schema';
 import { env } from '@/lib/env';
 
+/** Exported so a test can clear it; the name must match what is set. */
 export const CHALLENGE_COOKIE = 'slope_webauthn';
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 

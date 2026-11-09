@@ -52,7 +52,7 @@ function utcDate(seconds: number): FinancialDate {
   return new Date(seconds * 1000).toISOString().slice(0, 10);
 }
 
-export const yahooSp500: BenchmarkSource = {
+const yahooSp500: BenchmarkSource = {
   symbol: SP500,
   label: 'S&P 500',
   async fetchDaily() {

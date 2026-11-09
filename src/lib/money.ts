@@ -48,7 +48,7 @@ const EXPONENTS: Readonly<Record<string, number>> = {
   VND: 0,
 };
 
-export function exponentOf(currency: string): number {
+function exponentOf(currency: string): number {
   return EXPONENTS[currency.toUpperCase()] ?? 2;
 }
 
@@ -155,14 +155,6 @@ export function sum(items: readonly Money[], currency?: string): Money {
 
 export function isZero(a: Money): boolean {
   return a.minor === 0n;
-}
-
-export function isNegative(a: Money): boolean {
-  return a.minor < 0n;
-}
-
-export function isPositive(a: Money): boolean {
-  return a.minor > 0n;
 }
 
 export function compare(a: Money, b: Money): -1 | 0 | 1 {

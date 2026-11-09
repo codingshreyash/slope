@@ -7,13 +7,13 @@
  */
 
 import 'server-only';
-import { eq, min, sql } from 'drizzle-orm';
+import { min } from 'drizzle-orm';
 import { db } from '@/db';
 import { accountSnapshots, accounts, transactions } from '@/db/schema';
 import { env } from '@/lib/env';
-import { todayInTimeZone, type FinancialDate } from '@/lib/dates';
+import { todayInTimeZone } from '@/lib/dates';
 import { computeNetWorth, roleOf, type NetWorth } from './compute';
-import { canDeriveHistory, deriveBalanceHistory, netWorthWindow, type NetWorthWindow } from './history';
+import { canDeriveHistory, deriveBalanceHistory } from './history';
 import {
   netWorthSeries,
   rangeStart,
@@ -71,24 +71,6 @@ export async function getNetWorth(): Promise<NetWorth> {
     .from(accounts);
 
   return computeNetWorth(rows);
-}
-
-/** How far back net worth can honestly be charted, and what limits it. */
-export async function getNetWorthWindow(): Promise<NetWorthWindow> {
-  const rows = await db
-    .select({
-      accountId: accounts.id,
-      name: accounts.name,
-      type: accounts.type,
-      earliestTransactionDate: sql<FinancialDate | null>`min(${transactions.date})`,
-      earliestObservedDate: sql<FinancialDate | null>`min(${accountSnapshots.date})`,
-    })
-    .from(accounts)
-    .leftJoin(transactions, eq(transactions.accountId, accounts.id))
-    .leftJoin(accountSnapshots, eq(accountSnapshots.accountId, accounts.id))
-    .groupBy(accounts.id, accounts.name, accounts.type);
-
-  return netWorthWindow(rows);
 }
 
 /**

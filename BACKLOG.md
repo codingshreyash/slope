@@ -320,7 +320,7 @@ covers the old path.
 
 ---
 
-### 15. Unused exports across `lib` and `components`
+### 15. ✅ Unused exports across `lib` and `components`
 `dead-code`
 
 **Why.** Nineteen exported symbols are referenced nowhere outside their own

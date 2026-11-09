@@ -10,7 +10,7 @@
  * Nothing downstream negates an amount again.
  */
 
-import { fromDecimal, type Money } from '@/lib/money';
+import { fromDecimal } from '@/lib/money';
 import type { PlaidAccount, PlaidHolding, PlaidSecurity, PlaidTransaction } from './client';
 
 export class CurrencyUnknownError extends Error {
@@ -197,10 +197,4 @@ export function normalizeHolding(holding: PlaidHolding): NormalizedHolding {
     costBasis: minor(holding.cost_basis),
     currency,
   };
-}
-
-/** Convenience for the UI: a stored minor-unit amount back into Money. */
-export function asMoney(minor: bigint | null, currency: string | null): Money | null {
-  if (minor === null || !currency) return null;
-  return { minor, currency };
 }

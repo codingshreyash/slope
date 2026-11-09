@@ -66,7 +66,7 @@ export function descriptionKey(description: string): string | null {
   return key.length >= 4 ? key : null;
 }
 
-export function merchantKeys(merchantName: string | null, description: string): string[] {
+function merchantKeys(merchantName: string | null, description: string): string[] {
   const keys: string[] = [];
   if (merchantName) {
     const key = compact(merchantName);

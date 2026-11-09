@@ -15,6 +15,7 @@ export interface StagedImport {
   dateOrderAmbiguous: boolean;
 }
 
+/** Exported so callers can distinguish a bad file from a bug. */
 export class ImportError extends Error {
   constructor(message: string) {
     super(message);
