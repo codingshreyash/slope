@@ -343,7 +343,7 @@ stay green.
 
 ---
 
-### 16. A dead dependency, a dead utility and two dead colour tokens
+### 16. ✅ A dead dependency, a dead utility and two dead colour tokens
 `dead-code`
 
 **Why.** Four small things that each make a reader wonder what they are
@@ -366,7 +366,7 @@ surface to confirm nothing depended on the tokens.
 
 ---
 
-### 17. Rate-limit windows are never evicted
+### 17. ✅ Rate-limit windows are never evicted
 `correctness` · `performance`
 
 **Why.** `src/lib/rate-limit.ts` keeps a module-level `Map` keyed by bucket and
@@ -403,7 +403,7 @@ Net Worth, whose whole purpose is reconciling by eye.
 
 ---
 
-### 19. The radio group has no arrow-key navigation
+### 19. ✅ The radio group has no arrow-key navigation
 `correctness` · `a11y`
 
 **Why.** `CategoryPicker` correctly uses `role="radiogroup"` with
@@ -440,7 +440,7 @@ a comment explaining the impedance mismatch.
 
 ---
 
-### 21. No `engines`, no `.nvmrc`, no formatter config
+### 21. ✅ No `engines`, no `.nvmrc`, no formatter config
 `dx`
 
 **Why.** The README says Node 22; nothing enforces it. There is no
@@ -493,7 +493,7 @@ history.
 
 ---
 
-### 24. `AutoRefresh` only fires on load, not on return
+### 24. ✅ `AutoRefresh` only fires on load, not on return
 `ux`
 
 **Why.** The guard is a module-level promise, which is the right lifetime for
@@ -618,7 +618,7 @@ stays.
 
 ---
 
-### 31. The `Intl` call formats a bigint through a `number` cast
+### 31. ✅ The `Intl` call formats a bigint through a `number` cast
 `code-quality`
 
 **Why.** `format()` calls
@@ -673,7 +673,7 @@ transitions.
 
 ---
 
-### 34. No `not-found.tsx`
+### 34. ✅ No `not-found.tsx`
 `ux`
 
 **Why.** `(app)` has `loading.tsx` and `error.tsx`, both carefully written.
@@ -688,7 +688,7 @@ default, which does not look like Slope and does not offer a way back.
 
 ---
 
-### 35. `docs/lessons.md` has no stated audience
+### 35. ✅ `docs/lessons.md` has no stated audience
 `dx`
 
 **Why.** It is a genuinely useful record of mistakes and why they happened, and
