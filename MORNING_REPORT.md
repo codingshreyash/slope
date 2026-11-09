@@ -2,6 +2,12 @@
 
 Branch `overnight/backlog`, off `main` at `cc2313b`.
 
+**Update, on a quiet machine.** Items 6, 7, 8 and 13 — deferred overnight for
+want of a reliable test run — have since landed, and the full suite is
+**693 of 693 passing in 66s**. The load problem below is historical; it is
+kept because it explains the overnight gaps and the CI question, which is
+still open.
+
 **Read the environment note first.** It changes how much of this you should
 trust without re-running it yourself.
 
@@ -104,10 +110,10 @@ where the global CSS rule cannot reach it.
 
 `pnpm typecheck` and `pnpm lint`: **clean**, re-run after every item.
 
-`pnpm test`: the final run was **679 of 681 passing**, the two failures being
-load-induced timeouts as described above (54s and 88s on tests that take
-milliseconds). 46 new tests were added across 9 new files, and every one of
-them passed on its own:
+`pnpm test`: **693 of 693 passing in 66s** on a quiet machine, including the
+four performance items added afterwards. (Overnight, under load, the best run
+was 679/681 with both failures being timeouts of 54s and 88s on tests that take
+milliseconds.) 58 new tests across 13 new files:
 
 - `tests/sync-lock.test.ts` (3) — including the concurrency case that caught my
   own broken first implementation
@@ -120,10 +126,8 @@ them passed on its own:
 - `src/components/__tests__/AutoRefresh.test.tsx` (5)
 - `src/components/__tests__/CategoryPicker.test.tsx` (8)
 
-**Please run `pnpm test` yourself on a quiet machine before merging.** I am
-confident in the typecheck and lint results and in every test I ran in
-isolation; I am not able to say "the full suite is green" and will not claim
-it.
+The suite is green and I have seen it be green. The caution below about CI
+still stands.
 
 ### CI does not run on this repository yet
 
@@ -150,23 +154,44 @@ unproven. I have marked it that way in the backlog rather than ticked.
 **Deferred by you** — 10 (in-transit money) and 30 (test parallelism). Both are
 still in `BACKLOG.md` marked *deferred — needs owner review*.
 
-**Deferred by me** — items **6, 7, 8, 12, 13**. These are the performance and
-type-strictness items, and all five touch the sync, classification or money
-paths:
+**Deferred overnight, landed since** — items **6, 7, 8, 13**. All four touch
+the sync, classification or money paths, and what validates them is precisely
+the DB-backed suite that could not be run reliably in the dark. On a quiet
+machine the suite passes in 66s, so they were done properly:
 
-- 6 — batch classification writes
-- 7 — sync institutions concurrently
-- 8 — batch transaction inserts
-- 12 — `noUncheckedIndexedAccess` (344 errors, ~52 in `plaid-sync.test.ts`)
-- 13 — load only the displayed window
+- **6 — classification writes are batched.** Grouped by outcome, one statement
+  per distinct (category, source) pair, which is bounded by the number of
+  categories however long the ledger is. The pin guard moved into the batched
+  `WHERE` so a row categorized mid-sync is still never overwritten.
+  *Measured:* 2,000 rows moved by one rule — the old version exceeded the 5s
+  test timeout, the new one does it in 1.8s.
+- **7 — institutions sync together.** Bounded at four, because the pool is one
+  connection in production and every item writes as it goes. Results stay in
+  item order rather than completion order.
+  *Measured:* four institutions, five awaited calls each — serial 2.4s, now
+  under 1.5s.
+- **8 — a page of transactions is one statement.** Chunks of 500, with
+  `xmax = 0` still telling an insert from an update per row so the
+  added/updated counts stay meaningful. Superseding a pending transaction
+  still happens first.
+  *Measured:* a 2,000-row page — the old version failed two of three scale
+  tests on timeout, the new one runs them in 2.2s, and a second sync still
+  reports 0 added / 2,000 updated.
+- **13 — only the drawn window is loaded.** The bound is exact, not cautious:
+  the reconstruction walks backwards from today, so nothing before the window
+  can change a balance inside it. ALL still loads everything. Aggregation
+  stayed in the pure functions, as you asked.
 
-What validates all five is precisely the DB-backed suite that could not be run
-reliably — `plaid-sync.test.ts` and `classification.test.ts`, the two files
-that timed out most. Shipping a rewrite of how transactions are written, or a
-mechanical change across 344 index sites in modules that compute money, on the
-strength of a typecheck alone, is not a trade I was willing to make in a
-codebase whose stated bar is that a wrong number is worse than a missing one.
-They are unstarted, not half-done: nothing to unpick.
+Writing 13's test found my own first assertion wrong, which is worth recording:
+I expected the first point of a window to show the balance *before* that day's
+transaction. It shows the balance *after* — the first derivable day is the
+transaction's own day. The test now asserts the invariant that actually
+matters: every day a short window draws has exactly the value the full-ledger
+series gives it.
+
+**Still open — item 12.** `noUncheckedIndexedAccess`, 344 errors, ~52 of them
+in `plaid-sync.test.ts`. Mechanical, large, and much easier to review when
+nothing else is moving.
 
 **Not reached** — 18, 20, 25, 26, 27, 28, 29, 32, 36. No work exists for these.
 
@@ -192,14 +217,10 @@ to run.
 
 ## Suggested next backlog
 
-1. **Run the suite on a quiet machine**, and if it is green, merge. If it is
-   not, the failures will be real ones rather than timeouts.
-2. **Items 6, 7, 8, 13 as one piece of work.** They are all the same shape —
-   the sync path does per-row what it could do per-page — and share the same
-   test surface, so doing them together amortises the one expensive thing
-   (convincing yourself `plaid-sync.test.ts` still means what it meant).
-3. **Item 12 next, on its own.** Mechanical, large, and much easier to review
-   when nothing else is moving.
+1. **Get CI running.** It is the one thing from this batch that is shipped but
+   unproven, and everything else leans on it.
+2. **Item 12 on its own.** Mechanical, large, and much easier to review when
+   nothing else is moving.
 4. **Decide item 10.** It is the only outstanding thing that makes the app
    *wrong* rather than slow or unpolished: a $15,396 cliff on 9 September that
    is a transfer in flight, not a loss.
