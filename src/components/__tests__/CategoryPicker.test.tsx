@@ -3,12 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 
 const setCategory = vi.fn();
-const addRule = vi.fn();
 
 vi.mock('next/navigation', async () => await import('../../../tests/stubs/next-navigation'));
 vi.mock('@/app/(app)/transactions/actions', () => ({
   setCategory: (...args: unknown[]) => setCategory(...args),
-  addRule: (...args: unknown[]) => addRule(...args),
 }));
 
 const { CategoryPicker } = await import('../CategoryPicker');
@@ -30,8 +28,6 @@ const picker = (current = 'dining') =>
       transactionId="t1"
       currentSlug={current}
       categories={categories}
-      suggestedRule="WHOLE FOODS"
-      nextUncategorizedId={null}
     />,
   );
 

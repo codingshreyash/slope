@@ -1,20 +1,21 @@
 import Link from 'next/link';
 
 /**
- * Back to the parent screen. A 44px target in the corner a thumb reaches,
- * rather than a line of small text.
+ * Back to the parent screen, named rather than just an arrow — "Transactions"
+ * says where the chevron goes, which matters on a screen reachable from more
+ * than one place.
  */
 export function BackLink({ href, children }: { href: string; children: React.ReactNode }) {
-  // On desktop the sidebar lists More's screens directly, so "back to More"
+  // On a laptop the sidebar lists More's screens directly, so "back to More"
   // would lead to a screen the layout has already replaced.
   const phoneOnly = href === '/more' ? 'md:hidden' : '';
   return (
     <Link
       href={href}
-      className={`${phoneOnly} -ml-2 mb-3 inline-flex h-11 items-center gap-0.5 rounded-lg pl-1 pr-3 text-body text-brand active:opacity-60`}
+      className={`${phoneOnly} -ml-1.5 inline-flex items-center gap-0.5 text-body font-medium text-accent active:opacity-60`}
     >
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
-        <path d="M12.5 4.5 7 10l5.5 5.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
+        <path d="M15 6l-6 6 6 6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       {children}
     </Link>

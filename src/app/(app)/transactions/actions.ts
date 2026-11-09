@@ -201,3 +201,46 @@ export async function dismissSplitPrompt(formData: FormData): Promise<void> {
   revalidatePath('/transactions');
   revalidatePath('/');
 }
+
+/**
+ * The "Always file … this way" switch on a transaction.
+ *
+ * On, it is `addRule`. Off, it removes the rule that is filing this merchant,
+ * which is the half the old "Make it a rule" button never had: a rule could be
+ * created from a transaction but only unmade from Settings, so the control
+ * that created it could not undo it.
+ *
+ * Re-classification runs either way, so turning the switch off puts the
+ * affected transactions back under whatever would have categorized them.
+ */
+export async function setAlwaysRule(formData: FormData): Promise<void> {
+  await requireUnlocked();
+
+  const on = formData.get('on') === 'true';
+  const matchText = String(formData.get('match') ?? '').trim().slice(0, 80);
+  const categorySlug = String(formData.get('categorySlug') ?? '');
+  if (!matchText) return;
+
+  if (on) {
+    await addRule(categorySlug, matchText);
+    return;
+  }
+
+  const [category] = await db.select().from(categories).where(eq(categories.slug, categorySlug)).limit(1);
+  if (!category) return;
+
+  await db
+    .delete(categorizationRules)
+    .where(
+      and(
+        eq(categorizationRules.categoryId, category.id),
+        eq(categorizationRules.matcherValue, matchText),
+      ),
+    );
+  await applyClassification();
+
+  revalidatePath('/transactions');
+  revalidatePath('/cash-flow');
+  revalidatePath('/settings/rules');
+  revalidatePath('/');
+}

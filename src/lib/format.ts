@@ -144,3 +144,28 @@ export function formatWeekdayDayLong(date: FinancialDate): string {
   });
   return `${weekday}, ${MONTHS_LONG[m]} ${d}`;
 }
+
+/**
+ * A day heading in the ledger: "Today", "Yesterday", "Saturday, Nov 7".
+ *
+ * `formatRelativeDay` gives the bare weekday inside the week, which reads
+ * fine in a sentence and badly as a heading — a column of "Saturday",
+ * "Friday", "Thursday" with no dates leaves nothing to check a statement
+ * against. The weekday still earns its place: it is how someone recognises
+ * the weekend they are looking for.
+ */
+export function formatLedgerDay(date: FinancialDate, today: FinancialDate): string {
+  const diff = Math.round(
+    (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000,
+  );
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  if (diff > 1 && diff < 7) {
+    const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+      weekday: 'long',
+      timeZone: 'UTC',
+    });
+    return `${weekday}, ${formatDay(date, today)}`;
+  }
+  return formatDay(date, today);
+}
