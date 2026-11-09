@@ -159,7 +159,14 @@ export function LockScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
-  const insecure = origin !== null && origin.protocol !== 'https:' && origin.host.split(':')[0] !== 'localhost';
+  /*
+   * Amber on anything that is not https, localhost included. A browser does
+   * treat http://localhost as a secure context, so this is stricter than it
+   * strictly needs to be — but Settings already tells this deployment that
+   * push is unavailable over http, and two screens disagreeing about the
+   * same address is worse than one of them being cautious.
+   */
+  const insecure = origin !== null && origin.protocol !== 'https:';
 
   return (
     <main className="gutter flex min-h-dvh flex-col justify-between pb-12 pt-16">
