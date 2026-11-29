@@ -1,0 +1,49 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    # The suite is integration-heavy: it truncates real tables between tests
+    # rather than mocking the database, which is what makes it worth running.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: slope
+          POSTGRES_PASSWORD: slope
+          POSTGRES_DB: slope
+        ports:
+          - 5433:5432
+        options: --health-cmd=pg_isready --health-interval=5s --health-timeout=5s --health-retries=20
+
+    env:
+      DATABASE_URL: postgresql://slope:slope@localhost:5433/slope
+      # Deterministic stand-ins. Plaid credentials are deliberately absent:
+      # tests/setup.ts deletes them anyway, so a forgotten mock fails loudly
+      # instead of making a billable call against real accounts.
+      SLOPE_TZ: America/New_York
+      SLOPE_ORIGIN: http://localhost:3000
+      SLOPE_RP_ID: localhost
+      SLOPE_RP_NAME: Slope
+      SLOPE_ENCRYPTION_KEY: BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      # `pretest` creates and migrates the separate *_test database.
+      - run: pnpm test

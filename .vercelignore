@@ -1,0 +1,12 @@
+# Never upload secrets or local state to the build.
+# Vercel falls back to .gitignore when this file is absent, but the env file
+# holding the encryption key and Plaid credentials is too important to leave
+# to a fallback.
+.env
+.env.*
+!.env.example
+backups/
+node_modules/
+.next/
+tasks/
+docs/
