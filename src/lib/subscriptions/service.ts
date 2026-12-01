@@ -43,6 +43,7 @@ export async function detectSubscriptions(): Promise<DetectionSummary> {
       currency: transactions.currency,
       merchantName: transactions.merchantName,
       description: transactions.originalDescription,
+      pending: transactions.pending,
       excluded: transactions.excludedFromSpending,
       categoryId: transactions.categoryId,
       slug: categories.slug,
@@ -55,14 +56,17 @@ export async function detectSubscriptions(): Promise<DetectionSummary> {
 
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
-    if (row.excluded) continue;
-    if (!isEligibleCategory(row.slug, row.kind)) continue;
+    if (row.excluded || row.pending) continue;
+    const key = normalizeMerchant(row.merchantName, row.description);
+    // Apple services can be filed alongside ordinary household bills. Still
+    // require the same recurring price and timing evidence as other merchants.
+    const appleBill = key === 'apple' && row.slug === 'bills_utilities' && row.kind === 'spending';
+    if (!appleBill && !isEligibleCategory(row.slug, row.kind)) continue;
     /*
      * A fixed monthly Zelle to a landlord or a cleaner passes every numeric
      * test, but paying a person is not subscribing to a service.
      */
     if (isPaymentApp(row.description, row.merchantName)) continue;
-    const key = normalizeMerchant(row.merchantName, row.description);
     if (!key) continue;
     {
       const bucket = groups.get(key);

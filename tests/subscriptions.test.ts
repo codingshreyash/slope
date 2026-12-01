@@ -3,10 +3,12 @@
  * order the daily job runs them in.
  */
 
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db';
-import { accounts, institutions, plaidItems, subscriptions, transactions } from '@/db/schema';
+import { accounts, categories, institutions, plaidItems, subscriptions, transactions } from '@/db/schema';
 import { applyClassification } from '@/lib/categories/apply';
+import { seedCategories } from '@/lib/categories/seed';
 import { detectSubscriptions } from '@/lib/subscriptions/service';
 import { addDays, todayInTimeZone } from '@/lib/dates';
 import { sealAccessToken } from '@/lib/plaid/token';
@@ -48,6 +50,28 @@ async function monthly(accountId: string, o: { merchant: string | null; descript
 }
 
 describe('subscriptions', () => {
+  it('checks Apple charges filed under bills without counting ordinary utility bills', async () => {
+    const id = await checking();
+    await seedCategories();
+    const [bills] = await db.select().from(categories).where(eq(categories.slug, 'bills_utilities'));
+    for (const merchant of ['Apple', 'Electric Company']) {
+      await monthly(id, {
+        merchant,
+        description: merchant,
+        amount: -999n,
+        primary: 'GENERAL_MERCHANDISE',
+        detailed: 'GENERAL_MERCHANDISE_ELECTRONICS',
+      });
+      await db.update(transactions).set({ categoryId: bills.id, categorySource: 'manual' })
+        .where(eq(transactions.merchantName, merchant));
+    }
+
+    await detectSubscriptions();
+
+    const found = await db.select({ merchant: subscriptions.merchant }).from(subscriptions);
+    expect(found.map((s) => s.merchant)).toEqual(['Apple']);
+  });
+
   it('are not a fixed monthly payment to a person', async () => {
     const id = await checking();
     await monthly(id, {
