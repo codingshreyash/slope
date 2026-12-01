@@ -1,5 +1,6 @@
 'use server';
 
+import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/db';
 import { users } from '@/db/schema';
@@ -28,4 +29,15 @@ export async function saveTransferNames(formData: FormData): Promise<void> {
   revalidatePath('/transactions');
   revalidatePath('/cash-flow');
   revalidatePath('/');
+}
+
+export async function saveDisplayName(formData: FormData): Promise<void> {
+  const user = await requireUnlocked();
+  const displayName = formData.get('displayName');
+  if (typeof displayName !== 'string') return;
+  const name = displayName.trim();
+  if (!name || name.length > 60) return;
+
+  await db.update(users).set({ displayName: name }).where(eq(users.id, user.id));
+  revalidatePath('/', 'layout');
 }

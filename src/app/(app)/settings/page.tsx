@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { saveDisplayName } from './actions';
 import { desc, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { categorizationRules, transactions, users, webauthnCredentials } from '@/db/schema';
@@ -40,7 +41,7 @@ export default async function SettingsPage() {
       .from(webauthnCredentials)
       .orderBy(desc(webauthnCredentials.lastUsedAt)),
     db.select({ n: sql<number>`count(*)::int` }).from(categorizationRules),
-    db.select({ names: users.transferNames }).from(users).limit(1),
+    db.select({ names: users.transferNames, displayName: users.displayName }).from(users).limit(1),
     db.select({ n: sql<number>`count(*)::int` }).from(transactions),
     getPreferences(),
   ]);
@@ -67,6 +68,25 @@ export default async function SettingsPage() {
       {pushBlocked === 'insecure-origin' &&
         " It's also served over http, so browsers won't deliver push notifications."}
     </WarningBlock>
+  );
+
+  const profile = (
+    <form action={saveDisplayName} className="border-y border-hairline py-3">
+      <label className="block text-body md:text-compact">
+        Display name
+        <input
+          name="displayName"
+          defaultValue={owner?.displayName}
+          autoComplete="name"
+          maxLength={60}
+          required
+          className="mt-2 block h-11 w-full max-w-sm rounded-button border border-outline bg-transparent px-3 text-text focus:border-accent"
+        />
+      </label>
+      <button className="mt-2 min-h-11 rounded-button bg-control px-3.5 text-compact font-medium text-text">
+        Save name
+      </button>
+    </form>
   );
 
   const navRows = (
@@ -152,6 +172,7 @@ export default async function SettingsPage() {
 
         {warning && <div className="mt-5">{warning}</div>}
 
+        <div className="mt-7">{profile}</div>
         <div className="mt-7">{navRows}</div>
 
         <a
@@ -191,6 +212,7 @@ export default async function SettingsPage() {
         <div className="mt-9 grid grid-cols-[200px_minmax(0,1fr)] items-start gap-14">
           <nav aria-label="Sections" className="sticky top-8 flex flex-col gap-0.5">
             {[
+              ['#profile', 'Profile'],
               ['#notifications', 'Notifications'],
               ['#rules', 'Rules'],
               ['#transfers', 'Transfers to yourself'],
@@ -210,6 +232,7 @@ export default async function SettingsPage() {
           </nav>
 
           <div className="min-w-0 max-w-[720px]">
+            <section id="profile" className="mb-12">{profile}</section>
             <section id="notifications">
               <div className="flex items-center justify-between">
                 <h2 className="text-row font-semibold">Notifications</h2>
