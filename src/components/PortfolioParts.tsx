@@ -17,7 +17,7 @@ export function PortfolioLedger({ view, compact = false }: { view: PortfolioView
   if (!view.opening || !view.closing || !view.gain) {
     return (
       <p className={`border-t border-hairline py-3 text-text-muted ${compact ? 'text-secondary' : 'text-body'}`}>
-        The ledger appears once Slope has a value at both ends of the period.
+        {view.missingHoldings ? view.returnBlocked : 'The ledger appears once Slope has a value at both ends of the period.'}
       </p>
     );
   }

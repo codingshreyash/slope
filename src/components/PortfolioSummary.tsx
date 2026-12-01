@@ -48,7 +48,7 @@ export function PortfolioSummary({
               <span className="text-text-muted">from the market, {period}</span>
             </>
           ) : (
-            <span className="text-text-muted">Return appears after a second day of values</span>
+            <span className="text-text-muted">{view.missingHoldings ? view.returnBlocked : 'Return appears after a second day of values'}</span>
           )
         }
         empty="The line starts after a second day of values."

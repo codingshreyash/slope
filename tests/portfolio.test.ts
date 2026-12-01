@@ -6,6 +6,7 @@
  * If they do not, one of the three is lying.
  */
 
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, sql } from '@/db';
 import {
@@ -76,6 +77,25 @@ async function flow(accountId: string, date: string, amount: bigint, id: string)
 }
 
 describe('portfolio return', () => {
+  it('shows a balance-only Roth IRA without calculating market returns', async () => {
+    const id = await brokerage();
+    await db.update(accounts).set({ subtype: 'roth' }).where(eq(accounts.id, id));
+    await db.delete(investmentHoldings).where(eq(investmentHoldings.accountId, id));
+    await snapshot(id, addDays(today, -31), 1_000_000n);
+    await snapshot(id, today, 1_120_000n);
+
+    for (const scope of [{}, { accountId: id }]) {
+      const view = await getPortfolio('ALL', scope);
+      expect(view?.accounts.map((account) => account.id)).toEqual([id]);
+      expect(view?.totalValue.minor).toBe(1_120_000n);
+      expect(view?.series).toHaveLength(2);
+      expect(view?.allocation).toEqual([]);
+      expect(view?.gain).toBeNull();
+      expect(view?.timeWeighted.status).toBe('unavailable');
+      expect(view?.personal.status).toBe('unavailable');
+    }
+  });
+
   it('reconciles opening value, money added and gain to the closing value', async () => {
     const id = await brokerage();
     const opened = addDays(today, -60);

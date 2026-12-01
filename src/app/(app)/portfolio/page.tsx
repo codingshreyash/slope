@@ -75,7 +75,7 @@ export default async function PortfolioPage({
       {since && ` since ${since}`}
     </>
   ) : (
-    'Return appears after a second day of values'
+    view.missingHoldings ? view.returnBlocked : 'Return appears after a second day of values'
   );
 
   const chart = (phone: boolean) =>
@@ -94,6 +94,9 @@ export default async function PortfolioPage({
 
   const allocation = (
     <>
+      {view.missingHoldings && (
+        <p className="mb-2 text-secondary text-text-muted">Allocation covers available holdings only.</p>
+      )}
       <CompositionBar
         segments={view.allocation.map((slice) => ({
           key: slice.bucket,
@@ -247,13 +250,15 @@ export default async function PortfolioPage({
               </div>
             ) : (
               <p className="mt-4 text-secondary text-text-muted">
-                A return needs a recorded value at both ends of the period.
+                {view.missingHoldings ? view.returnBlocked : 'A return needs a recorded value at both ends of the period.'}
               </p>
             )}
           </section>
           <section className="min-w-0 border-l border-hairline pl-8">
             <h2 className="mb-4 text-body font-semibold">Allocation</h2>
-            {allocation}
+            {view.allocation.length > 0 ? allocation : (
+              <p className="text-secondary text-text-muted">No holdings available yet.</p>
+            )}
           </section>
         </div>
 
@@ -295,7 +300,7 @@ export default async function PortfolioPage({
                       {account.value ? m(account.value) : '—'}
                     </span>
                     <span data-money className="text-right text-text-secondary">
-                      {format({ minor: added, currency }, { signed: true, compactCents: true })}
+                      {view.missingHoldings ? '—' : format({ minor: added, currency }, { signed: true, compactCents: true })}
                     </span>
                     <span
                       data-money

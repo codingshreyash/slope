@@ -52,6 +52,7 @@ export interface PortfolioAccount {
 }
 
 export interface PortfolioView {
+  missingHoldings: boolean;
   currency: string;
   today: FinancialDate;
   range: RangeKey;
@@ -118,41 +119,45 @@ export async function getPortfolio(
 ): Promise<PortfolioView | null> {
   const today = todayInTimeZone(env().SLOPE_TZ);
 
-  const holdingRows = await db
-    .select({
-      holding: investmentHoldings,
-      security: securities,
-      account: accounts,
-      institution: institutions,
-    })
-    .from(investmentHoldings)
-    .innerJoin(securities, eq(securities.id, investmentHoldings.securityId))
-    .innerJoin(accounts, eq(accounts.id, investmentHoldings.accountId))
+  const accountRows = await db
+    .select({ account: accounts, institution: institutions })
+    .from(accounts)
     .innerJoin(plaidItems, eq(plaidItems.id, accounts.plaidItemId))
     .innerJoin(institutions, eq(institutions.id, plaidItems.institutionId))
-    .where(accountId ? eq(investmentHoldings.accountId, accountId) : undefined)
+    .where(and(inArray(accounts.type, ['investment', 'brokerage']), accountId ? eq(accounts.id, accountId) : undefined))
     .orderBy(asc(accounts.name));
 
-  if (holdingRows.length === 0) return null;
+  if (accountRows.length === 0) return null;
+  const investmentAccountIds = accountRows.map(({ account }) => account.id);
+  const accountsById = new Map(accountRows.map((row) => [row.account.id, row]));
+  const holdingRows = await db
+    .select({ holding: investmentHoldings, security: securities })
+    .from(investmentHoldings)
+    .innerJoin(securities, eq(securities.id, investmentHoldings.securityId))
+    .where(inArray(investmentHoldings.accountId, investmentAccountIds));
 
-  const currency =
-    holdingRows.find((r) => r.holding.currency)?.holding.currency ?? 'USD';
+  const currency = accountRows.find(({ account }) => account.currency)?.account.currency
+    ?? holdingRows.find(({ holding }) => holding.currency)?.holding.currency
+    ?? 'USD';
 
-  const holdings: HoldingRow[] = holdingRows.map((r) => ({
-    id: r.holding.id,
-    accountId: r.account.id,
-    accountName: r.account.name,
-    accountMask: r.account.mask,
-    institutionName: r.institution.name,
-    ticker: r.security.ticker,
-    name: r.security.name,
-    type: r.security.type,
-    quantity: r.holding.quantity,
-    value:
-      r.holding.institutionValue !== null && r.holding.currency
-        ? { minor: r.holding.institutionValue, currency: r.holding.currency }
-        : null,
-  }));
+  const holdings: HoldingRow[] = holdingRows.map((r) => {
+    const { account, institution } = accountsById.get(r.holding.accountId)!;
+    return {
+      id: r.holding.id,
+      accountId: account.id,
+      accountName: account.name,
+      accountMask: account.mask,
+      institutionName: institution.name,
+      ticker: r.security.ticker,
+      name: r.security.name,
+      type: r.security.type,
+      quantity: r.holding.quantity,
+      value:
+        r.holding.institutionValue !== null && r.holding.currency
+          ? { minor: r.holding.institutionValue, currency: r.holding.currency }
+          : null,
+    };
+  });
 
   /*
    * The portfolio is worth what the institutions say the accounts are worth.
@@ -167,7 +172,7 @@ export async function getPortfolio(
    * Holdings keep their job, which is saying what the money is *in*.
    */
   const balanceByAccount = new Map<string, Money>();
-  for (const row of holdingRows) {
+  for (const row of accountRows) {
     if (row.account.currentBalance === null || !row.account.currency) continue;
     balanceByAccount.set(row.account.id, {
       minor: row.account.currentBalance,
@@ -200,7 +205,11 @@ export async function getPortfolio(
     }))
     .sort((a, b) => (b.value.minor > a.value.minor ? 1 : -1));
 
-  const investmentAccountIds = [...new Set(holdings.map((h) => h.accountId))];
+  const accountsWithHoldings = new Set(holdings.map((h) => h.accountId));
+  // A balance-only connection may also lack the investment transactions
+  // required to distinguish deposits and withdrawals from performance.
+  const missingHoldings = investmentAccountIds.some((id) => !accountsWithHoldings.has(id));
+  const missingData = 'Return is unavailable until holdings are available for every account in view.';
 
   // Portfolio valuations come from snapshots. Without one at the start of the
   // period there is no opening value, and therefore no honest return.
@@ -295,7 +304,7 @@ export async function getPortfolio(
   const closing = valuations[valuations.length - 1] ?? null;
 
   const contributionSeries = (() => {
-    if (!opening) return [];
+    if (!opening || missingHoldings) return [];
     let cumulative = 0n;
     let next = 0;
     return valuations.map((v) => {
@@ -309,7 +318,7 @@ export async function getPortfolio(
     });
   })();
   const gain =
-    opening && closing && valuations.length >= 2
+    !missingHoldings && opening && closing && valuations.length >= 2
       ? investmentReturn({
           startValue: opening.value,
           endValue: closing.value,
@@ -319,10 +328,12 @@ export async function getPortfolio(
         })
       : null;
 
-  const timeWeighted = timeWeightedReturn(
-    valuations,
-    flowsInWindow.map((f) => ({ date: f.date, amount: f.amount })),
-  );
+  const timeWeighted: TwrResult = missingHoldings
+    ? { status: 'unavailable', reason: missingData }
+    : timeWeightedReturn(
+        valuations,
+        flowsInWindow.map((f) => ({ date: f.date, amount: f.amount })),
+      );
 
   /*
    * A money-weighted return is an annual rate. Over a window of days it
@@ -340,8 +351,9 @@ export async function getPortfolio(
       : 0;
   const MIN_DAYS_TO_ANNUALISE = 30;
 
-  const personal =
-    windowDays < MIN_DAYS_TO_ANNUALISE
+  const personal: XirrResult = missingHoldings
+    ? { status: 'unavailable', reason: missingData }
+    : windowDays < MIN_DAYS_TO_ANNUALISE
       ? ({
           status: 'unavailable',
           reason:
@@ -360,7 +372,7 @@ export async function getPortfolio(
           reason: 'No portfolio value is recorded at the start of this period.',
         } as XirrResult);
 
-  const returnBlocked =
+  const returnBlocked = missingHoldings ? missingData :
     valuations.length >= 2
       ? null
       : `Slope has ${valuations.length === 1 ? 'one' : 'no'} recorded portfolio value in this ` +
@@ -380,16 +392,16 @@ export async function getPortfolio(
     openedOn && closedOn ? await getBenchmarkPrices(SP500, openedOn, closedOn) : [];
   const benchmarkReturn = priceReturn(benchmarkPricesInRange);
 
-  const perAccount: PortfolioAccount[] = [...new Set(holdings.map((h) => h.accountId))].map((id) => {
-    const accountHoldings = holdings.filter((h) => h.accountId === id);
+  const perAccount: PortfolioAccount[] = accountRows.map(({ account, institution }) => {
+    const { id } = account;
     const accountFlows = flows.filter((f) => f.accountId === id && f.flowType !== 'internal');
     const dates = accountFlows.map((f) => f.date).sort();
 
     return {
       id,
-      name: accountHoldings[0].accountName,
-      mask: accountHoldings[0].accountMask,
-      institutionName: accountHoldings[0].institutionName,
+      name: account.name,
+      mask: account.mask,
+      institutionName: institution.name,
       value: balanceByAccount.get(id) ?? null,
       contributions: {
         minor: accountFlows
@@ -408,6 +420,7 @@ export async function getPortfolio(
   });
 
   return {
+    missingHoldings,
     currency,
     today,
     range,

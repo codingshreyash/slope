@@ -71,7 +71,7 @@ export default async function PortfolioAccountPage({
               {since && ` since ${since}`}
             </>
           ) : (
-            'Return appears after a second day of values'
+            view.missingHoldings ? view.returnBlocked : 'Return appears after a second day of values'
           )}
         </p>
       </section>
@@ -129,6 +129,9 @@ export default async function PortfolioAccountPage({
         >
           Holdings
         </SectionHeader>
+        {holdings.length === 0 && (
+          <p className="text-secondary text-text-muted">No holdings available from this connection yet.</p>
+        )}
         <div className="[&>:last-child]:border-b [&>:last-child]:border-hairline">
           {holdings.map((holding) => {
             const fraction =
