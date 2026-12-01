@@ -227,7 +227,7 @@ export default async function HomePage({
                     `${portfolio.accounts.length} account${portfolio.accounts.length === 1 ? '' : 's'}`
                   )
                 }
-                value={format(portfolio.totalValue, { compactCents: true })}
+                value={portfolio.totalValue ? format(portfolio.totalValue, { compactCents: true }) : '—'}
                 valueClassName="text-row font-medium"
               />
             )}
@@ -377,7 +377,7 @@ export default async function HomePage({
                   </Link>
                 </div>
                 <p data-money className="mt-2.5 text-large font-semibold tracking-[-0.02em]">
-                  {format(portfolio.totalValue, { compactCents: true })}
+                  {portfolio.totalValue ? format(portfolio.totalValue, { compactCents: true }) : '—'}
                 </p>
                 {portfolio.gain && (
                   <p className="mt-1 text-secondary text-text-secondary">

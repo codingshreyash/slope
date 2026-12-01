@@ -53,10 +53,12 @@ export interface PortfolioAccount {
 
 export interface PortfolioView {
   missingHoldings: boolean;
+  performanceUnavailable: string | null;
   currency: string;
   today: FinancialDate;
   range: RangeKey;
-  totalValue: Money;
+  totalValue: Money | null;
+  balanceUnavailable: string | null;
   /**
    * What the priced holdings add up to. Normally within pennies of
    * totalValue; it drifts when the institution reprices securities and the
@@ -181,17 +183,23 @@ export async function getPortfolio(
   }
 
   const balances = [...balanceByAccount.values()];
-  const totalValue = balances.length > 0 ? sum(balances, currency) : zero(currency);
+  const mixedCurrencies = new Set(accountRows.map(({ account }) => account.currency).filter(Boolean)).size > 1;
+  const balanceUnavailable = mixedCurrencies
+    ? 'Portfolio total is unavailable for accounts in different currencies.'
+    : balances.length !== accountRows.length
+      ? 'Portfolio total is unavailable until every account reports a balance.'
+      : null;
+  const totalValue = balanceUnavailable ? null : sum(balances, currency);
 
   const holdingsValues = holdings.map((h) => h.value).filter((v): v is Money => v !== null);
-  const holdingsTotal =
-    holdingsValues.length > 0 ? sum(holdingsValues, currency) : zero(currency);
+  const canCombineHoldings = !mixedCurrencies && holdingsValues.every((value) => value.currency === currency);
+  const holdingsTotal = canCombineHoldings ? sum(holdingsValues, currency) : zero(currency);
 
   // Allocation from the security type. Plaid does not say whether an equity is
   // domestic or international, so Slope does not claim to know either.
   const buckets = new Map<string, bigint>();
   for (const holding of holdings) {
-    if (!holding.value) continue;
+    if (!canCombineHoldings || !holding.value) continue;
     const bucket = allocationBucket(holding.type);
     buckets.set(bucket, (buckets.get(bucket) ?? 0n) + holding.value.minor);
   }
@@ -209,7 +217,11 @@ export async function getPortfolio(
   // A balance-only connection may also lack the investment transactions
   // required to distinguish deposits and withdrawals from performance.
   const missingHoldings = investmentAccountIds.some((id) => !accountsWithHoldings.has(id));
-  const missingData = 'Return is unavailable until holdings are available for every account in view.';
+  const accountReturnBlocked = mixedCurrencies
+    ? 'Return is unavailable for accounts in different currencies.'
+    : missingHoldings
+      ? 'Return is unavailable until holdings are available for every account in view.'
+      : null;
 
   // Portfolio valuations come from snapshots. Without one at the start of the
   // period there is no opening value, and therefore no honest return.
@@ -224,13 +236,14 @@ export async function getPortfolio(
       and(
         inArray(accountSnapshots.accountId, investmentAccountIds),
         lte(accountSnapshots.date, today),
+        eq(accountSnapshots.currency, currency),
       ),
     )
     .groupBy(accountSnapshots.date)
     .orderBy(asc(accountSnapshots.date));
 
   // Only dates covering every investment account can be summed.
-  const complete = snapshots.filter((s) => s.accounts === investmentAccountIds.length);
+  const complete = mixedCurrencies ? [] : snapshots.filter((s) => s.accounts === investmentAccountIds.length);
   const allValuations: Valuation[] = complete.map((s) => ({
     date: s.date,
     value: BigInt(s.total),
@@ -300,11 +313,15 @@ export async function getPortfolio(
     .filter((f) => f.flowType === 'withdrawal')
     .reduce((acc, f) => acc + f.amount, 0n);
 
+  const missingData = accountReturnBlocked ?? (flowsInWindow.some((f) => f.currency !== currency)
+    ? 'Return is unavailable when money moved in a different currency.'
+    : null);
+
   const opening = valuations[0] ?? null;
   const closing = valuations[valuations.length - 1] ?? null;
 
   const contributionSeries = (() => {
-    if (!opening || missingHoldings) return [];
+    if (!opening || missingData) return [];
     let cumulative = 0n;
     let next = 0;
     return valuations.map((v) => {
@@ -318,7 +335,7 @@ export async function getPortfolio(
     });
   })();
   const gain =
-    !missingHoldings && opening && closing && valuations.length >= 2
+    !missingData && opening && closing && valuations.length >= 2
       ? investmentReturn({
           startValue: opening.value,
           endValue: closing.value,
@@ -328,7 +345,7 @@ export async function getPortfolio(
         })
       : null;
 
-  const timeWeighted: TwrResult = missingHoldings
+  const timeWeighted: TwrResult = missingData
     ? { status: 'unavailable', reason: missingData }
     : timeWeightedReturn(
         valuations,
@@ -351,7 +368,7 @@ export async function getPortfolio(
       : 0;
   const MIN_DAYS_TO_ANNUALISE = 30;
 
-  const personal: XirrResult = missingHoldings
+  const personal: XirrResult = missingData
     ? { status: 'unavailable', reason: missingData }
     : windowDays < MIN_DAYS_TO_ANNUALISE
       ? ({
@@ -372,13 +389,13 @@ export async function getPortfolio(
           reason: 'No portfolio value is recorded at the start of this period.',
         } as XirrResult);
 
-  const returnBlocked = missingHoldings ? missingData :
+  const returnBlocked = missingData ?? (
     valuations.length >= 2
       ? null
       : `Slope has ${valuations.length === 1 ? 'one' : 'no'} recorded portfolio value in this ` +
         `period. A return needs a value at both ends — the opening figure cannot be ` +
         `reconstructed, because a market move leaves no transaction behind. Values are ` +
-        `recorded daily from now on.`;
+        `recorded daily from now on.`);
 
   /*
    * The benchmark must cover the same days the portfolio return does.
@@ -394,8 +411,8 @@ export async function getPortfolio(
 
   const perAccount: PortfolioAccount[] = accountRows.map(({ account, institution }) => {
     const { id } = account;
-    const accountFlows = flows.filter((f) => f.accountId === id && f.flowType !== 'internal');
-    const dates = accountFlows.map((f) => f.date).sort();
+    const accountFlows = flowsInWindow.filter((f) => f.accountId === id && f.currency === currency);
+    const dates = externalFlows.filter((f) => f.accountId === id).map((f) => f.date).sort();
 
     return {
       id,
@@ -421,10 +438,12 @@ export async function getPortfolio(
 
   return {
     missingHoldings,
+    performanceUnavailable: missingData,
     currency,
     today,
     range,
     totalValue,
+    balanceUnavailable,
     holdingsTotal,
     accounts: perAccount,
     holdings,

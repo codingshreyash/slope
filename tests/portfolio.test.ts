@@ -87,13 +87,44 @@ describe('portfolio return', () => {
     for (const scope of [{}, { accountId: id }]) {
       const view = await getPortfolio('ALL', scope);
       expect(view?.accounts.map((account) => account.id)).toEqual([id]);
-      expect(view?.totalValue.minor).toBe(1_120_000n);
+      expect(view?.totalValue?.minor).toBe(1_120_000n);
       expect(view?.series).toHaveLength(2);
       expect(view?.allocation).toEqual([]);
       expect(view?.gain).toBeNull();
       expect(view?.timeWeighted.status).toBe('unavailable');
       expect(view?.personal.status).toBe('unavailable');
     }
+  });
+
+  it.each([
+    { balance: null, currency: null, message: 'reports a balance' },
+    { balance: 10_000n, currency: 'CAD', message: 'different currencies' },
+  ])('lists accounts even when the combined balance is unavailable ($message)', async ({ balance, currency, message }) => {
+    const id = await brokerage();
+    const [existing] = await db.select().from(accounts).where(eq(accounts.id, id));
+    const [second] = await db.insert(accounts).values({
+      plaidItemId: existing.plaidItemId,
+      providerAccountId: 'other_account',
+      name: 'Retirement',
+      type: 'investment',
+      currentBalance: balance,
+      currency,
+    }).returning();
+    await snapshot(id, today, 1_120_000n);
+    if (balance !== null && currency) {
+      await db.insert(accountSnapshots).values({
+        accountId: second.id, date: today, balance, currency, source: 'observed',
+      });
+    }
+
+    const view = await getPortfolio('ALL');
+    expect(view?.accounts).toHaveLength(2);
+    expect(view?.totalValue).toBeNull();
+    expect(view?.balanceUnavailable).toContain(message);
+    expect(view?.series).toEqual([]);
+    expect(view?.gain).toBeNull();
+    const scoped = await getPortfolio('ALL', { accountId: id });
+    expect(scoped?.totalValue).toEqual({ minor: 1_120_000n, currency: 'USD' });
   });
 
   it('reconciles opening value, money added and gain to the closing value', async () => {

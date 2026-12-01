@@ -35,7 +35,7 @@ export function PortfolioSummary({
 
   return (
     <>
-      <ScrubHero
+      {view.totalValue ? <ScrubHero
         label={<HeroLabel>{label}</HeroLabel>}
         valueMinor={view.totalValue.minor.toString()}
         currency={currency}
@@ -48,12 +48,12 @@ export function PortfolioSummary({
               <span className="text-text-muted">from the market, {period}</span>
             </>
           ) : (
-            <span className="text-text-muted">{view.missingHoldings ? view.returnBlocked : 'Return appears after a second day of values'}</span>
+            <span className="text-text-muted">{view.performanceUnavailable ?? 'Return appears after a second day of values'}</span>
           )
         }
         empty="The line starts after a second day of values."
         footer={<RangeTabs ranges={view.selectableRanges} current={view.range} basePath={basePath} />}
-      />
+      /> : <p className="text-body text-text-secondary">{view.balanceUnavailable}</p>}
 
       {view.opening && view.closing && view.gain && (
         <div className="mt-8">

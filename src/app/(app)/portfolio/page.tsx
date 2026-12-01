@@ -75,7 +75,7 @@ export default async function PortfolioPage({
       {since && ` since ${since}`}
     </>
   ) : (
-    view.missingHoldings ? view.returnBlocked : 'Return appears after a second day of values'
+    view.performanceUnavailable ?? 'Return appears after a second day of values'
   );
 
   const chart = (phone: boolean) =>
@@ -138,9 +138,9 @@ export default async function PortfolioPage({
 
         <section className="pt-[22px]">
           <h2 data-money className="text-hero font-semibold tracking-[-0.03em]">
-            {m(view.totalValue)}
+            {view.totalValue ? m(view.totalValue) : '—'}
           </h2>
-          <p className="mt-1.5 text-body text-text-secondary">{change}</p>
+          <p className="mt-1.5 text-body text-text-secondary">{view.balanceUnavailable ?? change}</p>
         </section>
 
         <div className="mt-[22px]">{chart(true)}</div>
@@ -224,9 +224,9 @@ export default async function PortfolioPage({
             </span>
             <div className="mt-2 flex items-baseline gap-4">
               <span data-money className="text-hero-lg font-semibold leading-none tracking-[-0.03em]">
-                {m(view.totalValue)}
+                {view.totalValue ? m(view.totalValue) : '—'}
               </span>
-              <span className="text-body text-text-secondary">{change}</span>
+              <span className="text-body text-text-secondary">{view.balanceUnavailable ?? change}</span>
             </div>
           </div>
           <div className="flex items-center gap-6">
@@ -250,14 +250,14 @@ export default async function PortfolioPage({
               </div>
             ) : (
               <p className="mt-4 text-secondary text-text-muted">
-                {view.missingHoldings ? view.returnBlocked : 'A return needs a recorded value at both ends of the period.'}
+                {view.performanceUnavailable ?? 'A return needs a recorded value at both ends of the period.'}
               </p>
             )}
           </section>
           <section className="min-w-0 border-l border-hairline pl-8">
             <h2 className="mb-4 text-body font-semibold">Allocation</h2>
             {view.allocation.length > 0 ? allocation : (
-              <p className="text-secondary text-text-muted">No holdings available yet.</p>
+              <p className="text-secondary text-text-muted">Allocation is unavailable.</p>
             )}
           </section>
         </div>
@@ -300,7 +300,7 @@ export default async function PortfolioPage({
                       {account.value ? m(account.value) : '—'}
                     </span>
                     <span data-money className="text-right text-text-secondary">
-                      {view.missingHoldings ? '—' : format({ minor: added, currency }, { signed: true, compactCents: true })}
+                      {!view.gain ? '—' : format({ minor: added, currency }, { signed: true, compactCents: true })}
                     </span>
                     <span
                       data-money
